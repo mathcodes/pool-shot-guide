@@ -329,3 +329,17 @@ def test_math_on_photo_tables():
     for n in range(1, len(a["options"]) + 1):
         r = c.get(f"/api/sessions/{sid}/math/{n}")
         assert r.status_code == 200 and r.json()["replay_matches"]
+
+
+def test_cut_side_matches_the_diagram():
+    from cueguide import vision
+    # shooting along +x; the pocket is up the screen (negative y) = the shooter's left
+    assert vision.side_cut_direction(np.array([100.0, 0.0]), np.array([100.0, -50.0])) == "left"
+    assert vision.side_cut_direction(np.array([100.0, 0.0]), np.array([100.0, 50.0])) == "right"
+    assert vision.advise_english(30, "right")["type"] == "outside (left english)"
+    # and on a real table the written summary agrees with the card's diagram for every pot
+    st = c.post("/api/sessions", files={"file": ("g.jpg", _fixture("game_table.jpg"), "image/jpeg")}).json()
+    a = c.post(f"/api/sessions/{st['id']}/approve", json={"group": "open"}).json()
+    for o in a["options"]:
+        if o["kind"] == "offense" and o["cut"]["deg"] > 3:
+            assert o["physics"]["cut_direction"] == ("right" if o["cut"]["side"] > 0 else "left"), o["summary"]

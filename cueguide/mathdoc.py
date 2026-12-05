@@ -208,10 +208,9 @@ def _cut_section(sess, o, C, n_title):
         B = np.array(o["ball"], float)
         P = np.array(o["pocket"], float)
         steps.append(step("Cut used in the written summary (a quick estimate from centres, not the ghost ball)",
-                          "angle between (B - C) and (P - B);  direction: 'left' when (B - C) x (P - B) > 0",
+                          "angle between (B - C) and (P - B);  side: right when (B - C) x (P - B) > 0 (y points down)",
                           f"angle({vec(B - C, 1)}, {vec(P - B, 1)})",
-                          f"{f(ph['cut_angle_degrees'], 1)}° {ph.get('cut_direction', '')}  (note: this older estimate names "
-                          "the sides the opposite way to the diagram above, because y points down in the picture)"))
+                          f"{f(ph['cut_angle_degrees'], 1)}° {ph.get('cut_direction', '')}"))
     return {"title": n_title, "text": "This is the number on the ball-hit diagram on the card.", "steps": steps}
 
 
@@ -247,7 +246,7 @@ def _advice(o):
                 step("Speed label", "ratio = (d1 + d2) / picture width;  < 0.6 low, < 1.2 medium, else high",
                      f"{f(fo.get('path_length_px', 0))} / width = {f(fo.get('norm_to_table_width', 0), 3)}",
                      f"{fo.get('category', '')} (≈ {fo.get('linear_speed_mps', '')} m/s)"),
-                step("Side spin (outside english against throw)", "cut ≥ 40°: 0.75 tips, ≥ 20°: 0.5, ≥ 8°: 0.25, else 0",
+                step("Side spin (outside english against throw: the side away from the cut)", "cut ≥ 40°: 0.75 tips, ≥ 20°: 0.5, ≥ 8°: 0.25, else 0",
                      f"cut = {f(ph.get('cut_angle_degrees', 0), 1)}°", f"{en.get('type', '')}, {en.get('tips', 0)} tips"),
                 step("Draw / follow label", "d1 ≤ 8R and cut ≤ 12°: follow 0.25; cut ≥ 35°: stun/delayed draw 0.25; else stun", "",
                      f"{df.get('type', '')}, {df.get('tips', 0)} tips"),

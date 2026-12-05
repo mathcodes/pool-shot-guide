@@ -48,7 +48,9 @@ ok((await p.textContent('#mathTitle')).length>5,'math for the last option (often
 // 2. group chooser re-ranks
 await p.click('#seg2 button:nth-child(2)');await p.waitForTimeout(1500);ok(await opts()>=1,'group switch to solids keeps options');
 // 3. Shoot x3 then Undo
-for(let k=1;k<=3;k++){await p.click('#opts .opt:nth-child(1) .playbtn');await p.waitForFunction(n=>document.querySelector('#playnote').textContent.includes('Shot '+n),k,{timeout:30000});ok(await opts()>=1,'shoot #'+k+' re-ranks');}
+// (a random layout can legitimately run out of clear shots; then the page must say so)
+for(let k=1;k<=3;k++){await p.click('#opts .opt:nth-child(1) .playbtn');await p.waitForFunction(n=>document.querySelector('#playnote').textContent.includes('Shot '+n),k,{timeout:30000});
+  const n=await opts(),none=/No clear shot|Table cleared/.test(await p.textContent('#opts')+await p.textContent('#playnote'));ok(n>=1||none,'shoot #'+k+' re-ranks ('+(n||'no shot left')+')');if(!n)break;}
 await p.click('#undo');await p.waitForFunction(()=>document.querySelector('#playnote').textContent.includes('Undid'),null,{timeout:15000});ok(true,'undo works');
 // 4. Back to review then Approve again
 await p.click('#back');await p.waitForSelector('#review:not([hidden])');ok(await p.isVisible('#moveBar'),'move controls back on review');await p.click('#approve');await p.waitForSelector('#opts .opt');ok(await opts()>=1,'back + approve again works');
@@ -69,7 +71,9 @@ const t1=await p.textContent('#railTitle');await p.click('#railNext');ok((await 
 await p.click('#railFilter button:nth-child(3)');ok(await p.$$eval('#railList button',e=>e.length)===4,'rails: Banks filter = 4');
 await p.click('#railsBack');ok(await p.isVisible('#review'),'rails: Back returns to review');
 // 8. photo upload flow
-await p.goto(BASE);await p.setInputFiles('#file',__dirname+'/fixtures/game_table.jpg');await p.click('#go');await p.waitForSelector('#review:not([hidden])',{timeout:30000});
+await p.goto(BASE);
+ok(await p.$eval('#fileLib',e=>!e.hasAttribute('capture'))&&await p.$eval('#fileCam',e=>e.getAttribute('capture')==='environment'),'library picker has no camera-only capture; camera button does');
+await p.setInputFiles('#fileLib',__dirname+'/fixtures/game_table.jpg');ok(/Selected/.test(await p.textContent('#picked')),'chosen photo is shown');await p.click('#go');await p.waitForSelector('#review:not([hidden])',{timeout:30000});
 await p.click('#approve');await p.waitForSelector('#opts .opt');ok(await opts()>=1,'photo upload -> approve');
 // 9. press animation css present
 ok(await p.evaluate(()=>[...document.styleSheets[0].cssRules].some(r=>r.selectorText&&r.selectorText.includes('button:active'))),'buttons have pressed state');
