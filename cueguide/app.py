@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import engine, mathdoc, randomtable
+from . import engine, game, mathdoc, randomtable
 
 log = logging.getLogger('cueguide')
 
@@ -26,6 +26,7 @@ app = FastAPI(title="Pool Cue Guide")
 SESSIONS: dict[str, engine.Session] = {}
 OPTIONS: dict[str, list] = {}
 GROUPS: dict[str, str] = {}
+GAMES: dict[str, game.Game] = {}
 
 
 class Review(BaseModel):
@@ -60,6 +61,7 @@ def _get(sid: str) -> engine.Session:
     for k in [k for k, s in SESSIONS.items() if now - s.created > TTL]:
         SESSIONS.pop(k, None)
         OPTIONS.pop(k, None)
+        GAMES.pop(k, None)
     s = SESSIONS.get(sid)
     if not s:
         raise HTTPException(404, "Session not found or expired. Upload the photo again.")
@@ -143,6 +145,7 @@ class Play(BaseModel):
 def play(sid: str, body: Play):
     """Execute one of the suggested shots: balls move to the simulated end positions, then re-rank."""
     s = _ready(_get(sid))
+    _no_game(sid)
     opts = OPTIONS.get(sid, [])
     if not 1 <= body.option <= len(opts):
         raise HTTPException(409, "Approve first to get shot options.")
@@ -161,6 +164,7 @@ def play(sid: str, body: Play):
 @app.post("/api/sessions/{sid}/undo")
 def undo(sid: str):
     s = _ready(_get(sid))
+    _no_game(sid)
     if not engine.undo(s):
         raise HTTPException(409, "Nothing to undo.")
     group = GROUPS.get(sid, "open")
@@ -203,6 +207,7 @@ def prefill(sid: str):
 def manual(sid: str, body: Manual):
     s = _get(sid)
     OPTIONS.pop(sid, None)
+    GAMES.pop(sid, None)
     try:
         report = engine.build_manual(s, [i.model_dump() for i in body.items])
     except engine.AnalysisError as e:
@@ -216,6 +221,7 @@ def review(sid: str, body: Review):
     if not (body.improve or body.remove or body.find_missing):
         raise HTTPException(400, "Mark at least one ball to improve or remove.")
     OPTIONS.pop(sid, None)
+    GAMES.pop(sid, None)
     report = engine.refine(s, body.improve, body.remove, body.find_missing)
     return _state(s, {"report": report})
 
@@ -225,6 +231,7 @@ def move(sid: str, body: Move):
     """Drag a ball's circle to where the ball really is (x, y in the top-down picture); optionally snap to a detected circle."""
     s = _ready(_get(sid))
     OPTIONS.pop(sid, None)
+    GAMES.pop(sid, None)
     try:
         report = engine.move_ball(s, body.id, body.x, body.y, body.snap)
     except engine.AnalysisError as e:
@@ -237,6 +244,7 @@ def snap_all(sid: str):
     """Re-centre every ball on its own outline."""
     s = _ready(_get(sid))
     OPTIONS.pop(sid, None)
+    GAMES.pop(sid, None)
     return _state(s, {"report": engine.snap_all(s)})
 
 
@@ -257,6 +265,7 @@ def shot_math(sid: str, n: int):
 @app.post("/api/sessions/{sid}/approve")
 def approve(sid: str, body: Approve):
     s = _ready(_get(sid))
+    GAMES.pop(sid, None)
     if not any(b.label == "cue" for b in s.balls):
         raise HTTPException(409, "No cue ball is marked. Improve or add the cue ball first.")
     try:
@@ -267,6 +276,101 @@ def approve(sid: str, body: Approve):
     OPTIONS[sid] = shots
     GROUPS[sid] = body.group
     return _state(s, {"approved": True, "group": body.group, "options": shots})
+
+
+def _no_game(sid: str):
+    if sid in GAMES and not GAMES[sid].over:
+        raise HTTPException(409, "A game against the bot is on. Use the game's Shoot buttons, or quit the game.")
+
+
+class GameStart(BaseModel):
+    difficulty: str = "medium"   # easy | medium | hard
+    first: str = "you"           # you | bot
+    my_misses: bool = True       # add realistic aim/speed error to your shots too
+    group: str = "open"          # open | solid | stripe (yours)
+    seed: Optional[int] = None
+
+
+def _game_reply(s, sid, g, shots):
+    opts = []
+    if not g.over and g.turn == "you":
+        opts = game.options_for(s, g, "you")
+    OPTIONS[sid] = opts
+    GROUPS[sid] = g.groups["you"] or "open"
+    return _state(s, {"game": game.public(g, s), "options": opts, "shots": shots, "approved": True, "played": s.played})
+
+
+@app.post("/api/sessions/{sid}/game/start")
+def game_start(sid: str, body: GameStart):
+    """Play APA 8-ball against the bot from the current layout."""
+    s = _ready(_get(sid))
+    if not any(b.label == "cue" for b in s.balls):
+        raise HTTPException(409, "No cue ball is marked. Fix the balls first.")
+    if body.difficulty not in game.LEVELS or body.first not in ("you", "bot"):
+        raise HTTPException(400, "difficulty is easy, medium or hard; first is you or bot.")
+    g = game.start(s, body.difficulty, body.first, body.my_misses, body.group, body.seed)
+    GAMES[sid] = g
+    shots = game.bot_turn(s, g) if g.turn == "bot" else []
+    return _game_reply(s, sid, g, shots)
+
+
+@app.post("/api/sessions/{sid}/game/shoot")
+def game_shoot(sid: str, body: Play):
+    """Take your shot (option n); the bot then plays its turn if the turn passes."""
+    s = _ready(_get(sid))
+    g = GAMES.get(sid)
+    if g is None:
+        raise HTTPException(409, "No game in progress. Start one first.")
+    if g.over:
+        raise HTTPException(409, "This game is over. Start a rematch.")
+    if g.turn != "you":
+        raise HTTPException(409, "It's the bot's turn.")
+    opts = OPTIONS.get(sid, [])
+    if not 1 <= body.option <= len(opts):
+        raise HTTPException(409, "That option is gone. Pick one of the current options.")
+    try:
+        shots = [game._record_text(game.shoot(s, g, "you", opts[body.option - 1]), g)]
+        if not g.over and g.turn == "bot":
+            shots += game.bot_turn(s, g)
+    except Exception:
+        log.exception("game shot failed")
+        raise HTTPException(500, "Something went wrong playing that shot.")
+    return _game_reply(s, sid, g, shots)
+
+
+class Place(BaseModel):
+    x: float
+    y: float
+
+
+@app.post("/api/sessions/{sid}/game/place")
+def game_place(sid: str, body: Place):
+    """Ball in hand: put the cue ball anywhere free on the table."""
+    s = _ready(_get(sid))
+    g = GAMES.get(sid)
+    if g is None or g.over or g.ball_in_hand != "you":
+        raise HTTPException(409, "You don't have ball in hand.")
+    if not game.place_cue(s, body.x, body.y):
+        raise HTTPException(422, "The cue ball can't go there (on another ball, in a pocket or off the playing area).")
+    return _game_reply(s, sid, g, [])
+
+
+@app.post("/api/sessions/{sid}/game/quit")
+def game_quit(sid: str):
+    s = _ready(_get(sid))
+    GAMES.pop(sid, None)
+    OPTIONS.pop(sid, None)
+    return _state(s, {"played": s.played})
+
+
+@app.get("/api/sessions/{sid}/clean.png")
+def clean(sid: str):
+    """The table with every ball erased (background for the shot animation)."""
+    s = _ready(_get(sid))
+    if s.clean is None:
+        s.clean = engine._erase_balls(s)
+    ok, buf = cv2.imencode(".jpg", s.clean, [cv2.IMWRITE_JPEG_QUALITY, 88])
+    return Response(buf.tobytes(), media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.get("/healthz")

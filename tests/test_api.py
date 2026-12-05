@@ -343,3 +343,95 @@ def test_cut_side_matches_the_diagram():
     for o in a["options"]:
         if o["kind"] == "offense" and o["cut"]["deg"] > 3:
             assert o["physics"]["cut_direction"] == ("right" if o["cut"]["side"] > 0 else "left"), o["summary"]
+
+
+# ---------------------------------------------------------------- play vs bot (APA 8-ball rules)
+
+def _rules_table():
+    from cueguide import engine, game, randomtable
+    jpg, items = randomtable.make(11, None)
+    s = engine.photo_session(engine.decode_image(jpg), "")
+    engine.build_manual(s, items)
+    return s, game
+
+
+def _sim(first, pocketed=(), scratch=False, rail=True, pocket_of=None, s=None):
+    """A hand-made simulation result: which ball the cue hit first and which balls dropped (and where)."""
+    labels = {b.id: b.label for b in s.balls}
+    moves = [{"id": "CUE", "label": "cue", "pocketed": scratch, "pocket": 0 if scratch else None, "path": [], "end": [0, 0]}]
+    for bid in pocketed:
+        moves.append({"id": bid, "label": labels[bid], "pocketed": True, "pocket": (pocket_of or {}).get(bid, 1), "path": [], "end": [0, 0]})
+    return {"moves": moves, "contacts": [{"a": "CUE", "b": first}] if first else [], "first": first,
+            "cue_scratch": scratch, "rail_after_contact": rail}
+
+
+def test_rules_fouls_and_groups():
+    s, game = _rules_table()
+    g = game.Game()
+    solid = next(b.id for b in s.balls if b.label == "solid")
+    stripe = next(b.id for b in s.balls if b.label == "stripe")
+    o = {"kind": "offense"}
+    # open table: the 8 may not be hit first
+    assert "8-ball first" in game.judge(g, "you", s, _sim("#8", s=s), o)["foul"]
+    # open table: a legally pocketed solid gives you the solids and your turn continues
+    r = game.judge(g, "you", s, _sim(stripe, [solid], s=s), o)
+    assert r["foul"] is None and r["assigned"] == "solid" and r["continue"]
+    # one of each keeps the table open, turn continues
+    r = game.judge(g, "you", s, _sim(solid, [solid, stripe], s=s), o)
+    assert r["assigned"] is None and r["continue"]
+    g.groups = {"you": "solid", "bot": "stripe"}
+    # wrong group first is a foul even if your ball drops
+    assert "instead of a solid" in game.judge(g, "you", s, _sim(stripe, [solid], s=s), o)["foul"]
+    # pocketing only the opponent's ball ends the turn (no foul)
+    r = game.judge(g, "you", s, _sim(solid, [stripe], s=s), o)
+    assert r["foul"] is None and not r["continue"]
+    # no cushion after contact and nothing down: foul
+    assert "cushion" in game.judge(g, "you", s, _sim(solid, rail=False, s=s), o)["foul"]
+    # missing everything, and scratching, are fouls
+    assert "missed every ball" in game.judge(g, "you", s, _sim(None, s=s), o)["foul"]
+    assert "scratch" in game.judge(g, "you", s, _sim(solid, [solid], scratch=True, s=s), o)["foul"]
+
+
+def test_rules_the_eight_ball():
+    s, game = _rules_table()
+    g = game.Game(groups={"you": "solid", "bot": "stripe"})
+    solid = next(b.id for b in s.balls if b.label == "solid")
+    o8 = {"kind": "offense", "target_label": "eight", "pocket": s.pockets[2]}
+    # early 8 loses
+    assert "before clearing" in game.judge(g, "you", s, _sim(solid, ["#8"], s=s), {"kind": "offense"})["loss"]
+    # clear the solids, now shooting the 8
+    s.balls = [b for b in s.balls if b.label != "solid"]
+    assert game.judge(g, "you", s, _sim("#8", ["#8"], pocket_of={"#8": 2}, s=s), o8)["win"]
+    assert "wasn't called" in game.judge(g, "you", s, _sim("#8", ["#8"], pocket_of={"#8": 3}, s=s), o8)["loss"]
+    assert "on a foul" in game.judge(g, "you", s, _sim("#8", ["#8"], scratch=True, pocket_of={"#8": 2}, s=s), o8)["loss"]
+    assert "scratched while shooting the 8" in game.judge(g, "you", s, _sim("#8", scratch=True, s=s), o8)["loss"]
+    # missing the 8 altogether is only a foul (ball in hand), not a loss
+    r = game.judge(g, "you", s, _sim(None, s=s), o8)
+    assert r["foul"] and not r["loss"] and not r["win"]
+    # hitting a stripe first when on the 8 is a foul
+    stripe = next(b.id for b in s.balls if b.label == "stripe")
+    assert "8-ball first" in game.judge(g, "you", s, _sim(stripe, s=s), o8)["foul"]
+
+
+def test_play_a_whole_game_against_the_bot():
+    st = c.post("/api/random", json={"seed": 21}).json()
+    sid = st["id"]
+    j = c.post(f"/api/sessions/{sid}/game/start", json={"difficulty": "hard", "first": "you", "seed": 3}).json()
+    assert j["game"]["turn"] == "you" and 1 <= len(j["options"]) <= 3
+    assert c.post(f"/api/sessions/{sid}/play", json={"option": 1}).status_code == 409   # planner shots are off in a game
+    for _ in range(60):
+        if j["game"]["over"]:
+            break
+        g = j["game"]
+        if g["ball_in_hand"] == "you":   # try an illegal spot (on top of a ball), then accept the auto-placement
+            b = next(x for x in j["balls"] if x["label"] != "cue")
+            assert c.post(f"/api/sessions/{sid}/game/place", json={"x": b["x"], "y": b["y"]}).status_code == 422
+        r = c.post(f"/api/sessions/{sid}/game/shoot", json={"option": 1})
+        assert r.status_code == 200, r.text
+        j = r.json()
+        for sh in j["shots"]:
+            assert sh["text"] and all(len(m["t"]) == len(m["path"]) for m in sh["moves"])
+        assert sum(1 for b in j["balls"] if b["label"] == "cue") == 1
+    assert j["game"]["over"] and j["game"]["winner"] in ("you", "bot") and j["game"]["reason"]
+    assert c.post(f"/api/sessions/{sid}/game/shoot", json={"option": 1}).status_code == 409
+    assert c.get(f"/api/sessions/{sid}/clean.png").status_code == 200

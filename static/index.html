@@ -107,9 +107,35 @@ dialog#mathDlg::backdrop{background:rgba(0,0,0,.6)}
 .mw{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mut);white-space:pre-wrap;word-break:break-word}
 .mr{font:600 13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--acc);word-break:break-word}
 .mtbl{overflow-x:auto;margin-top:10px}.mtbl table{font-size:13px;margin-top:4px}.mtbl td{font-variant-numeric:tabular-nums;vertical-align:top}
+
+/* play vs bot */
+.gpanel{border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0;background:color-mix(in srgb,var(--bg) 60%,transparent)}
+.score{display:grid;grid-template-columns:1fr auto 1fr;gap:10px;align-items:center}
+.pl{border:2px solid var(--line);border-radius:12px;padding:8px 10px;min-width:0}
+.pl.on{border-color:var(--acc);box-shadow:0 0 0 3px color-mix(in srgb,var(--acc) 30%,transparent)}
+.pl .nm{font-weight:700}.pl .sub{font-size:13px;color:var(--mut)}
+.vsx{font-weight:700;color:var(--mut)}
+.gstatus{font-weight:600;margin:10px 0 4px}
+.glog{margin:6px 0 0;padding-left:20px;font-size:14px;max-height:220px;overflow:auto}.glog li{margin:3px 0}
+.gover{border-radius:12px;padding:12px;margin-top:10px;text-align:center;font-size:18px;font-weight:700}
+.gover.win{background:color-mix(in srgb,var(--acc) 22%,transparent)}.gover.lose{background:color-mix(in srgb,var(--bad) 22%,transparent)}
+svg.anim{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.caption{position:absolute;left:8px;right:8px;bottom:8px;background:rgba(0,0,0,.72);color:#fff;border-radius:8px;padding:6px 10px;font-size:14px;pointer-events:none}
+dialog#gameDlg{width:min(460px,94vw);border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--text);padding:16px}
+dialog#gameDlg::backdrop{background:rgba(0,0,0,.6)}
+#gameDlg .seg{margin:4px 0 12px}
 </style>
 </head>
 <body>
+<dialog id="gameDlg" aria-labelledby="gdTitle">
+  <h2 id="gdTitle" style="margin:0 0 4px;font-size:18px">🤖 Play 8-ball against the bot</h2>
+  <p class="mut" style="margin-top:0">APA 8-ball rules from the table as it is now (no break). Fouls give ball in hand; the 8 must go in the called pocket.</p>
+  <div class="mut">Bot level</div><div class="seg" id="gDiff" role="radiogroup" aria-label="Bot level"></div>
+  <div class="mut">Who shoots first</div><div class="seg" id="gFirst" role="radiogroup" aria-label="Who shoots first"></div>
+  <div class="mut">Your group</div><div class="seg" id="gGrp" role="radiogroup" aria-label="Your group"></div>
+  <label style="display:flex;gap:8px;align-items:center;margin:2px 0 14px"><input type="checkbox" id="gMiss" checked style="width:20px;height:20px"> My shots can miss too (realistic aim and speed error)</label>
+  <div class="row"><button id="gStart" type="button">Start game</button><button class="sec" id="gCancel" type="button">Cancel</button></div>
+</dialog>
 <dialog id="mathDlg" aria-labelledby="mathTitle"><div class="mhead"><div><b id="mathTitle">The math</b><div class="mut" id="mathSub"></div></div><button class="sec" id="mathClose" type="button">✕ Close</button></div><div id="mathBody"></div></dialog>
 <div id="toast" role="alert" hidden></div>
 <div id="bar" role="progressbar" aria-label="Working"></div>
@@ -177,6 +203,7 @@ dialog#mathDlg::backdrop{background:rgba(0,0,0,.6)}
       <div class="row">
         <div><div class="mut" style="margin-bottom:4px">Which balls are yours?</div><div class="seg" id="seg1" role="radiogroup" aria-label="Your group"></div></div>
         <button id="approve">Approved ✔</button>
+        <button class="sec" id="vsBot1" type="button">🤖 Play vs bot</button>
       </div>
       <p id="aerr" class="err" role="alert"></p>
     </div>
@@ -215,8 +242,15 @@ dialog#mathDlg::backdrop{background:rgba(0,0,0,.6)}
 </section>
 
 <section class="panel" id="results" hidden>
-  <h2 style="margin:0 0 6px;font-size:17px">Your 3 best options</h2>
-  <div class="mut" style="margin-bottom:4px">You are shooting:</div><div class="seg" id="seg2" role="radiogroup" aria-label="Your group"></div>
+  <div class="row" style="justify-content:space-between"><h2 style="margin:0 0 6px;font-size:17px" id="optsTitle">Your 3 best options</h2><button class="sec" id="vsBot2" type="button">🤖 Play vs bot</button></div>
+  <div id="gamePanel" class="gpanel" hidden>
+    <div class="score"><div class="pl" id="pYou"></div><div class="vsx">vs</div><div class="pl" id="pBot"></div></div>
+    <p id="gStatus" class="gstatus" role="status"></p>
+    <div id="gOver" class="gover" hidden><div id="gOverText"></div><div class="row" style="justify-content:center;margin-top:10px"><button id="gRematch" type="button">🎲 Rematch on a new table</button><button class="sec" id="gDone" type="button">Back to the planner</button></div></div>
+    <details><summary class="mut">Game log</summary><ol id="gLog" class="glog"></ol></details>
+    <button class="sec" id="gQuit" type="button" style="margin-top:8px">Quit game</button>
+  </div>
+  <div id="segWrap"><div class="mut" style="margin-bottom:4px">You are shooting:</div><div class="seg" id="seg2" role="radiogroup" aria-label="Your group"></div></div>
   <p class="mut" style="margin:10px 0"><span class="dots">&middot;&middot;&middot;&middot;</span> dotted line = where a ball travels &nbsp; <span class="ring"></span> dotted circle = where it stops (IN = pocketed)</p>
   <p id="playnote" class="mut" role="status" style="margin:6px 0"></p><button class="sec" id="undo" type="button" hidden>↶ Undo last shot</button>
   <div id="opts"></div>
@@ -261,7 +295,7 @@ $('#go').onclick=async()=>{
 };
 
 async function newRandom(){
-  $('#uerr').textContent='';
+  $('#uerr').textContent='';if(gameMode)leaveGame();
   try{
     const r=await fetch('/api/random',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
     const j=await r.json();if(!r.ok)throw new Error(j.detail||'Could not make a table');
@@ -428,7 +462,7 @@ function drawSegs(){
   }
 }
 async function approve(stay){
-  $('#aerr').textContent='';
+  $('#aerr').textContent='';if(gameMode)leaveGame();
   try{
     const j=await post('approve',{group:grp});
     st=j;opts=j.options;opt=opts.length?1:0;
@@ -475,16 +509,16 @@ async function undoShot(){
   catch(e){$('#playnote').textContent=e.message;toast(e.message)}
 }
 function drawOpts(){
-  $('#undo').hidden=!played;
+  $('#undo').hidden=!played||gameMode;
   $('#results').insertBefore($('#leftpanel'),$('#opts'));
   $('#tabAuto').parentElement.hidden=true;
   const box=$('#opts');box.innerHTML='';
-  if(!opts.length)box.innerHTML='<p class="mut">No clear shot found. Try Back to review and fix any wrong balls.</p>';
+  if(!opts.length&&!(gameMode&&!myTurn()))box.innerHTML='<p class="mut">No clear shot found. Try Back to review and fix any wrong balls.</p>';
   opts.forEach((o,i)=>{
     const d=document.createElement('div');d.className='opt'+(opt===i+1?' on':'');d.tabIndex=0;
-    d.innerHTML=`<div class="optrow"><div class="cut">${cutSvg(o.cut)}</div><div class="optbody"><b>#${o.rank} ${o.kind==='defense'?'🛡 Safety':'🎯 Pot'}</b> <span class="chip">rating ${o.rating}</span><div>${o.summary}</div>${(o.effects&&o.effects.length)?'<ul class="fx">'+o.effects.map(x=>'<li>'+x+'</li>').join('')+'</ul>':''}<button class="playbtn" type="button">Shoot</button><a class="mathlink" href="#" role="button">∑ Show the math</a></div></div>`;
-    d.querySelector('.playbtn').onclick=ev=>{ev.stopPropagation();playShot(i+1)};
-    d.querySelector('.mathlink').onclick=ev=>{ev.preventDefault();ev.stopPropagation();openMath(i+1)};
+    d.innerHTML=`<div class="optrow"><div class="cut">${cutSvg(o.cut)}</div><div class="optbody"><b>#${o.rank} ${o.kind==='defense'?'🛡 Safety':'🎯 Pot'}</b> <span class="chip">rating ${o.rating}</span><div>${o.summary}</div>${(o.effects&&o.effects.length)?'<ul class="fx">'+o.effects.map(x=>'<li>'+x+'</li>').join('')+'</ul>':''}<button class="playbtn" type="button" ${gameMode&&(gameBusy||!myTurn())?'disabled':''}>Shoot</button>${o.kind==='fallback'?'':'<a class="mathlink" href="#" role="button">∑ Show the math</a>'}</div></div>`;
+    d.querySelector('.playbtn').onclick=ev=>{ev.stopPropagation();gameMode?gameShoot(i+1):playShot(i+1)};
+    const ml=d.querySelector('.mathlink');if(ml)ml.onclick=ev=>{ev.preventDefault();ev.stopPropagation();openMath(i+1)};
     const pick=()=>{opt=i+1;drawOpts();refresh()};
     d.onclick=pick;d.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick()}};
     box.append(d);
@@ -579,11 +613,11 @@ const ZOOM=3;
 function ballOf(id){return st.balls.find(b=>b.id===id)}
 function placeHd(d,b){d.style.left=(b.x/st.width*100)+'%';d.style.top=(b.y/st.height*100)+'%';d.style.width=(2*b.r/st.width*100)+'%'}
 function drawHandles(){
-  const H=$('#handles');H.innerHTML='';H.hidden=!moveOn;
+  const H=$('#handles');H.innerHTML='';const on=moveOn||bih;H.hidden=!on;
   $('#ov').style.visibility=moveOn?'hidden':'';$('#movehint').hidden=!moveOn;
   $('#moveBtn').setAttribute('aria-pressed',moveOn);$('#moveBtn').textContent=moveOn?'✔ Done moving':'✥ Move balls';
-  if(!moveOn||!st){$('#nudge').hidden=true;return}
-  st.balls.forEach(b=>{
+  if(!on||!st){$('#nudge').hidden=true;return}
+  st.balls.filter(b=>moveOn||b.label==='cue').forEach(b=>{
     const d=document.createElement('div');d.className='hd'+(msel===b.id?' sel':'');d.dataset.id=b.id;
     d.innerHTML=`<span>${b.id}</span>`;placeHd(d,b);
     d.addEventListener('pointerdown',e=>startDrag(e,b,d));
@@ -618,7 +652,7 @@ function startDrag(e,b,d){
   d.onpointerup=d.onpointercancel=()=>{
     d.onpointermove=d.onpointerup=d.onpointercancel=null;d.classList.remove('drag');$('#loupe').hidden=true;
     const moved=drag&&drag.moved;drag=null;
-    if(moved)sendMove(b.id,b.x,b.y,$('#snap').checked);else drawNudge();
+    if(moved){if(!moveOn&&bih)gamePlace(b.x,b.y);else sendMove(b.id,b.x,b.y,$('#snap').checked)}else if(moveOn)drawNudge();
   };
 }
 async function sendMove(id,x,y,snap){
@@ -640,7 +674,7 @@ function nudge(dx,dy){
   clearTimeout(nudgeT);nudgeT=setTimeout(()=>sendMove(b.id,b.x,b.y,false),450);
 }
 function drawNudge(){
-  const N=$('#nudge'),b=msel&&ballOf(msel);
+  const N=$('#nudge'),b=moveOn&&msel&&ballOf(msel);
   if(!moveOn||!b){N.hidden=true;return}
   N.hidden=false;
   N.innerHTML=`<div class="row" style="align-items:flex-start;gap:14px">
@@ -673,6 +707,116 @@ $('#snapAll').onclick=async()=>{
 };
 function setMoveBar(on){$('#moveBar').hidden=!on;if(!on){moveOn=false;msel=null;drawHandles()}}
 
+
+/* ---------- play vs bot ---------- */
+let lastText='', gameMode=false, gameBusy=false, gs=null, gset={difficulty:'medium',first:'you',my_misses:true,group:'open'}, bih=false, cleanFor=null;
+const myTurn=()=>gs&&!gs.over&&gs.turn==='you';
+const GRPNAME={solid:'Solids (1–7)',stripe:'Stripes (9–15)'};
+function segInto(el,items,val,set){el.innerHTML='';items.forEach(([k,l])=>{const b=document.createElement('button');b.type='button';b.textContent=l;b.setAttribute('role','radio');b.setAttribute('aria-checked',val===k);b.onclick=()=>{set(k);segInto(el,items,k,set)};el.append(b)})}
+function openGameDlg(){
+  gset.group=grp;
+  segInto($('#gDiff'),[['easy','Easy'],['medium','Medium'],['hard','Hard']],gset.difficulty,v=>gset.difficulty=v);
+  segInto($('#gFirst'),[['you','Me'],['bot','Bot']],gset.first,v=>gset.first=v);
+  segInto($('#gGrp'),[['open','Open table'],['solid','Solids'],['stripe','Stripes']],gset.group,v=>gset.group=v);
+  $('#gMiss').checked=gset.my_misses;$('#gameDlg').showModal();
+}
+$('#vsBot1').onclick=$('#vsBot2').onclick=openGameDlg;
+$('#gCancel').onclick=()=>$('#gameDlg').close();
+$('#gStart').onclick=async()=>{gset.my_misses=$('#gMiss').checked;$('#gameDlg').close();await startGame()};
+async function startGame(){
+  try{
+    gameBusy=true;
+    const j=await post('game/start',{...gset});
+    enterGame();
+    await playOut(j);
+  }catch(e){gameBusy=false;toast(e.message)}
+}
+function enterGame(){
+  gameMode=true;bih=false;setMoveBar(false);
+  $('#review').hidden=true;$('#results').hidden=false;$('#stagehint').hidden=true;
+  $('#results').insertBefore($('#leftpanel'),$('#opts'));$('#tabAuto').parentElement.hidden=true;
+  ['#segWrap','#back','#vsBot2','#playnote'].forEach(x=>$(x).hidden=true);$('#gamePanel').hidden=false;$('#gOver').hidden=true;
+  $('#stage').scrollIntoView({behavior:'smooth'});
+}
+function leaveGame(){
+  gameMode=false;gs=null;bih=false;drawHandles();
+  ['#segWrap','#back','#vsBot2','#playnote'].forEach(x=>$(x).hidden=false);$('#gamePanel').hidden=true;$('#optsTitle').textContent='Your 3 best options';
+}
+$('#gQuit').onclick=$('#gDone').onclick=async()=>{
+  try{await post('game/quit',{})}catch(_){}
+  leaveGame();try{await approve(true)}catch(_){}
+};
+$('#gRematch').onclick=async()=>{await newRandom();await startGame()};
+function drawGame(){
+  const g=gs;if(!g)return;
+  const pl=(who,name)=>{const grp_=g.groups[who];const left=g.left[who];
+    return `<div class="nm">${name}${g.turn===who&&!g.over?' 🎱':''}</div><div class="sub">${grp_?GRPNAME[grp_]:'Open table'}${left!==null&&left!==undefined?` · ${left} left`:''}${left===0?' · on the 8':''}</div>`};
+  $('#pYou').innerHTML=pl('you','You');$('#pBot').innerHTML=pl('bot',`🤖 Bot · ${g.difficulty}`);
+  $('#pYou').classList.toggle('on',g.turn==='you'&&!g.over);$('#pBot').classList.toggle('on',g.turn==='bot'&&!g.over);
+  $('#gLog').innerHTML=g.log.map(x=>`<li>${esc(x)}</li>`).join('');$('#gLog').scrollTop=1e6;
+  bih=!g.over&&g.ball_in_hand==='you'&&g.turn==='you';
+  $('#gStatus').textContent=(lastText&&!g.over?lastText+' ':'')+(g.over?'':gameBusy?'':bih?'Ball in hand: the cue ball is placed in a good spot. Drag it anywhere you like, then pick a shot.':g.turn==='you'?'Your shot. Pick one of the options below.':"Bot's turn…");
+  $('#optsTitle').textContent=g.over?'Game over':g.turn==='you'?'Your options':'Bot is shooting';
+  $('#gQuit').hidden=g.over;
+  if(g.over){const won=g.winner==='you';$('#gOver').hidden=false;$('#gOver').className='gover '+(won?'win':'lose');$('#gOverText').textContent=(won?'🏆 You win! ':'🤖 The bot wins. ')+g.reason}
+  else $('#gOver').hidden=true;
+  drawHandles();
+}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function playOut(j){
+  // animate every shot in the reply, then show the new position
+  gameBusy=true;gs=j.game;drawOptsBusy();
+  lastText='';
+  for(const sh of j.shots||[]){await animateShot(sh);lastText=sh.text||'';$('#gStatus').textContent=lastText;await sleep(900)}
+  st=j;opts=j.options||[];opt=opts.length?1:0;played=j.played||0;gs=j.game;gameBusy=false;
+  show();drawGame();drawOpts();refresh();
+}
+function drawOptsBusy(){document.querySelectorAll('#opts .playbtn').forEach(b=>b.disabled=true)}
+async function gameShoot(n){
+  if(gameBusy)return;
+  try{gameBusy=true;drawOptsBusy();const j=await post('game/shoot',{option:n});await playOut(j)}
+  catch(e){gameBusy=false;drawOpts();toast(e.message)}
+}
+async function gamePlace(x,y){
+  try{const j=await post('game/place',{x:+x.toFixed(1),y:+y.toFixed(1)});st=j;opts=j.options||[];opt=opts.length?1:0;gs=j.game;show();drawGame();drawOpts();refresh()}
+  catch(e){toast(e.message);drawHandles()}
+}
+/* shot animation: balls follow the simulated paths in simulation time over the table with the balls erased */
+const NUMCOL={1:'#f2c21b',2:'#1f4fd1',3:'#d82424',4:'#6a2a8c',5:'#f07a12',6:'#1f8a3b',7:'#7a1f1f',8:'#151515'};
+function ballSvg(b){
+  const n=+String(b.id).replace('#','');const r=b.r;
+  const col=b.label==='cue'?'#f6f6f6':(n>=1&&n<=15)?NUMCOL[n>8?n-8:n]:b.label==='eight'?'#151515':b.label==='stripe'?'#3b82f6':'#f0a020';
+  let g=`<g data-id="${esc(b.id)}" transform="translate(${b.x},${b.y})"><circle r="${r}" fill="${col}" stroke="rgba(0,0,0,.55)" stroke-width="${r*.08}"/>`;
+  if(b.label==='stripe')g+=`<circle r="${r*.82}" fill="none" stroke="#f5f5f5" stroke-width="${r*.36}" stroke-dasharray="${r*1.3} ${r*1.28}" transform="rotate(-45)"/>`;
+  if(b.label!=='cue'){g+=`<circle r="${r*.42}" fill="#f5f5f5"/>`;if(n)g+=`<text text-anchor="middle" dy="${r*.17}" font-size="${r*.5}" font-weight="700" fill="#111">${n}</text>`}
+  return g+'</g>';
+}
+async function animateShot(sh){
+  const stage=$('#stage'),W=st.width,H=st.height;
+  if(cleanFor!==sid+':'+st.round){await new Promise(res=>{const im=new Image();im.onload=im.onerror=res;im.src=`/api/sessions/${sid}/clean.png?r=${st.round}`});cleanFor=sid+':'+st.round}
+  $('#base').src=`/api/sessions/${sid}/clean.png?r=${st.round}`;$('#ov').style.visibility='hidden';$('#handles').hidden=true;
+  const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox',`0 0 ${W} ${H}`);svg.setAttribute('class','anim');
+  svg.innerHTML=sh.before.map(ballSvg).join('');stage.append(svg);
+  const cap=document.createElement('div');cap.className='caption';cap.textContent=(sh.by==='bot'?'🤖 Bot: ':'You: ')+sh.summary;stage.append(cap);
+  const mv=sh.moves.map(m=>({...m,el:svg.querySelector(`g[data-id="${CSS.escape(m.id)}"]`)})).filter(m=>m.el&&m.t&&m.t.length===m.path.length);
+  const maxT=Math.max(1,...mv.map(m=>m.t[m.t.length-1]));const rate=Math.max(110,maxT/2.8);
+  await new Promise(done=>{
+    const t0=performance.now();
+    function frame(now){
+      const tt=(now-t0)/1000*rate;
+      for(const m of mv){
+        const T=m.t,P=m.path;let k=T.length-1;
+        if(tt<T[k]){k=0;while(k<T.length-2&&T[k+1]<=tt)k++;}
+        let x,y;if(tt>=T[T.length-1]){[x,y]=P[P.length-1]}else{const f=(tt-T[k])/Math.max(1e-6,T[k+1]-T[k]);x=P[k][0]+(P[k+1][0]-P[k][0])*f;y=P[k][1]+(P[k+1][1]-P[k][1])*f}
+        m.el.setAttribute('transform',`translate(${x},${y})`);
+        if(m.pocketed&&tt>=T[T.length-1])m.el.style.opacity=Math.max(0,1-(tt-T[T.length-1])/(rate*.35));
+      }
+      if(tt<maxT+rate*.4)requestAnimationFrame(frame);else done();
+    }
+    requestAnimationFrame(frame);
+  });
+  await sleep(250);svg.remove();cap.remove();$('#ov').style.visibility='';
+}
 /* ---------- show the math ---------- */
 const esc=x=>String(x??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function renderMath(d){
