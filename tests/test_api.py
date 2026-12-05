@@ -250,3 +250,82 @@ def test_overlay_has_diamond_grid():
     e.build_manual(s, rt.make(1)[1])
     o = cv2.imdecode(np.frombuffer(e.overlay_png(s), np.uint8), cv2.IMREAD_UNCHANGED)
     assert (o[:, :, 3] > 0).sum() > 0
+
+
+def _random_truth(seed):
+    """A random table built the way /api/random does, plus every ball's true centre in the top-down picture."""
+    from cueguide import engine, randomtable
+    jpg, items = randomtable.make(seed, None)
+    s = engine.photo_session(engine.decode_image(jpg), "")
+    engine.build_manual(s, items)
+    pts = np.array([[i["x"], i["y"]] for i in items if not i["kind"].startswith("pocket")], np.float32)
+    truth = cv2.perspectiveTransform(pts[None], s.H)[0]
+    return s, {b.id: min(truth, key=lambda p: float(np.hypot(*(p - b.center)))) for b in s.balls}
+
+
+def test_snap_finds_the_real_ball_centre():
+    from cueguide import engine
+    for seed in (1, 4, 9):
+        s, truth = _random_truth(seed)
+        R = float(np.median([b.radius for b in s.balls]))
+        for b in s.balls[:6]:
+            t = truth[b.id]
+            # dropped half a radius off in some direction: lands on the true centre
+            x, y = float(t[0]) + 0.5 * R, float(t[1]) - 0.3 * R
+            rep = engine.move_ball(s, b.id, x, y, snap=True)
+            assert rep["snapped"] and float(np.hypot(*(b.center - t))) < 2.5, (seed, b.id, rep)
+        rep = engine.snap_all(s)
+        assert not rep["kept"]
+        assert max(float(np.hypot(*(b.center - truth[b.id]))) for b in s.balls) < 2.5
+
+
+def test_snap_all_on_photos_keeps_every_ball_on_its_ball():
+    from cueguide import engine
+    import copy
+    for name in ("game_table.jpg", "green_markers.jpg"):
+        s = engine.analyze_src(engine.decode_image(_fixture(name)))
+        before = copy.deepcopy(s.balls)
+        rep = engine.snap_all(s)
+        assert len(rep["snapped"]) == 15
+        for b0, b in zip(before, s.balls):   # small corrections only, never a jump to something else
+            assert float(np.hypot(*(b.center - b0.center))) < 0.4 * b0.radius
+
+
+def test_move_api():
+    st = c.post("/api/random", json={"seed": 7}).json()
+    sid, b = st["id"], st["balls"][1]
+    j = c.post(f"/api/sessions/{sid}/move", json={"id": b["id"], "x": 400.5, "y": 300.25, "snap": False}).json()
+    nb = next(x for x in j["balls"] if x["id"] == b["id"])
+    assert nb["x"] == 400.5 and abs(nb["y"] - 300.25) < 0.06 and j["round"] == st["round"] + 1
+    assert c.post(f"/api/sessions/{sid}/move", json={"id": "B99", "x": 1, "y": 1}).status_code == 404
+    j = c.post(f"/api/sessions/{sid}/snap_all").json()
+    assert "snapped" in j["report"] and j["round"] == st["round"] + 2
+
+
+def test_math_for_every_option():
+    st = c.post("/api/random", json={"seed": 3}).json()
+    sid = st["id"]
+    assert c.get(f"/api/sessions/{sid}/math/1").status_code == 409          # approve first
+    a = c.post(f"/api/sessions/{sid}/approve", json={"group": "open"}).json()
+    for n, o in enumerate(a["options"], 1):
+        m = c.get(f"/api/sessions/{sid}/math/{n}").json()
+        assert m["replay_matches"], "re-run of the simulation must reproduce the option"
+        titles = " ".join(s["title"] for s in m["sections"])
+        assert "Inputs" in titles and "event by event" in titles and "Where every ball ends up" in titles and "Rating" in titles
+        final = next(s for s in m["sections"] if "Where every ball ends up" in s["title"])["tables"][0]["rows"]
+        assert {r[0] for r in final} == {mv["id"] for mv in o["sim"]["moves"]}
+        if o["kind"] == "offense":
+            assert "ghost" in titles and "Spin trials" in titles
+    # moving a ball invalidates the options and therefore the maths
+    b = st["balls"][0]
+    c.post(f"/api/sessions/{sid}/move", json={"id": b["id"], "x": b["x"], "y": b["y"], "snap": False})
+    assert c.get(f"/api/sessions/{sid}/math/1").status_code == 409
+
+
+def test_math_on_photo_tables():
+    st = c.post("/api/sessions", files={"file": ("g.jpg", _fixture("game_table.jpg"), "image/jpeg")}).json()
+    sid = st["id"]
+    a = c.post(f"/api/sessions/{sid}/approve", json={"group": "solid"}).json()
+    for n in range(1, len(a["options"]) + 1):
+        r = c.get(f"/api/sessions/{sid}/math/{n}")
+        assert r.status_code == 200 and r.json()["replay_matches"]

@@ -645,6 +645,141 @@ def refine(sess: Session, improve: list[str], remove: list[str], find_missing: b
     return report
 
 
+# ---------------------------------------------------------------- move / snap one ball
+
+def _outline_fit(sess: Session, x: float, y: float, R: float):
+    """Centre and radius of the ball under (x, y) from its outline, not from inner circles.
+
+    Pixels that differ from the felt colour form the ball (its number disc and highlight included; the shadow is
+    felt-coloured, only darker, so it stays out). The centre is the point deepest inside that region (the peak of the
+    distance transform) within one radius of (x, y); its depth is the radius. Returns (cx, cy, r) or None."""
+    if sess.felt_hsv is None:
+        return None
+    rect = sess.rect
+    h, w = rect.shape[:2]
+    pad = int(3.2 * R) + 4
+    x0, x1, y0, y1 = max(0, int(x) - pad), min(w, int(x) + pad), max(0, int(y) - pad), min(h, int(y) + pad)
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        return None
+    hsv = cv2.cvtColor(rect[y0:y1, x0:x1], cv2.COLOR_BGR2HSV).astype(np.float32)
+    m = (_felt_dist(hsv, sess.felt_hsv) > 30).astype(np.uint8)
+    m = cv2.morphologyEx(m, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    m = cv2.morphologyEx(m, cv2.MORPH_CLOSE, np.ones((5, 5), np.uint8))
+    # drop regions far bigger than a ball (rails, wood, dark cushion strips); they would out-score the ball
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(m)
+    big = [i for i in range(1, n) if stats[i, cv2.CC_STAT_AREA] > math.pi * (2.0 * R) ** 2 * 1.6]
+    if big:
+        m[np.isin(lab, big)] = 0
+    dt = cv2.distanceTransform(m, cv2.DIST_L2, 5)
+    yy, xx = np.mgrid[y0:y1, x0:x1]
+    d2drop = (xx - x) ** 2 + (yy - y) ** 2
+    S = 1.6 * R                       # search disc: generous, because R itself can be an underestimate
+    near = d2drop <= S * S
+    if not near.any():
+        return None
+    # deepest point, gently preferring the one nearest the drop (so a neighbouring ball doesn't win a tie)
+    dd = np.where(near, dt * (1.0 - 0.25 * d2drop / (S * S)), 0)
+    k = int(np.argmax(dd))
+    py, px = divmod(k, dd.shape[1])
+    val = float(dt[py, px])
+    if val < 0.5 * R or val > 2.2 * R:
+        return None
+    # climb to the true peak of this ball, then average the peak plateau for a sub-pixel centre
+    for _ in range(int(R)):
+        ya, yb, xa, xb = max(0, py - 1), min(dt.shape[0], py + 2), max(0, px - 1), min(dt.shape[1], px + 2)
+        win = dt[ya:yb, xa:xb]
+        j = int(np.argmax(win))
+        ny, nx = ya + j // win.shape[1], xa + j % win.shape[1]
+        if dt[ny, nx] <= dt[py, px]:
+            break
+        py, px = ny, nx
+    val = float(dt[py, px])
+    top = (dt >= val - 0.75) & ((xx - (px + x0)) ** 2 + (yy - (py + y0)) ** 2 <= 9)
+    cx, cy = float(xx[top].mean()), float(yy[top].mean())
+    if math.hypot(cx - x, cy - y) > max(1.2 * val + 1.0, 0.6 * R):
+        return None          # you didn't drop it on (or just beside) this ball
+    # A ball is an island: just outside the fitted circle should mostly be felt. If it isn't, the region was
+    # something bigger (a dark cushion, a shadowed rail) and the fit is not a ball.
+    d2 = (xx - cx) ** 2 + (yy - cy) ** 2
+    ring = (d2 >= (val + 2) ** 2) & (d2 <= (val + 6) ** 2)
+    if not ring.any() or float(m[ring].mean()) > 0.45:
+        return None
+    return cx, cy, val + 0.5
+
+
+def _snap_fit(sess: Session, x: float, y: float, R: float, others: list):
+    """Best ball fit near (x, y): the outline fit, or (for a ball the colour of the felt) the nearest edge circle."""
+    fit = _outline_fit(sess, x, y, R)
+    if fit and all(math.hypot(fit[0] - o.center[0], fit[1] - o.center[1]) > 1.2 * R for o in others):
+        return (*fit, "ball outline")
+    rect = sess.rect
+    h, w = rect.shape[:2]
+    pad = int(2.6 * R)
+    x0, x1, y0, y1 = max(0, int(x) - pad), min(w, int(x) + pad), max(0, int(y) - pad), min(h, int(y) + pad)
+    if x1 - x0 < 8 or y1 - y0 < 8:
+        return None
+    roi = cv2.medianBlur(cv2.cvtColor(rect[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY), 5)
+    for p2 in (30, 22, 16):
+        cs = cv2.HoughCircles(roi, cv2.HOUGH_GRADIENT, dp=1, minDist=max(4, int(R * 0.8)), param1=100, param2=p2,
+                              minRadius=max(4, int(R * 0.75)), maxRadius=int(R * 1.6) + 1)
+        if cs is None:
+            continue
+        cands = [(float(c[0]) + x0, float(c[1]) + y0, float(c[2])) for c in cs[0]]
+        cands = [c for c in cands if math.hypot(c[0] - x, c[1] - y) <= R
+                 and all(math.hypot(c[0] - o.center[0], c[1] - o.center[1]) > 1.2 * R for o in others)]
+        if cands:
+            return (*min(cands, key=lambda c: math.hypot(c[0] - x, c[1] - y)), "edge circle")
+    return None
+
+
+def move_ball(sess: Session, bid: str, x: float, y: float, snap: bool = True) -> dict:
+    """Put a ball where the user dropped it; with snap, jump to the nearest detected ball circle within one radius."""
+    b = _ball_by_id(sess, bid)
+    if b is None:
+        raise AnalysisError(f"{bid} isn't a ball on the table.")
+    h, w = sess.rect.shape[:2]
+    x, y = float(min(max(x, 0.0), w - 1.0)), float(min(max(y, 0.0), h - 1.0))
+    R = float(np.median([o.radius for o in sess.balls])) if sess.balls else float(b.radius)
+    before = (round(float(b.center[0]), 1), round(float(b.center[1]), 1))
+    report = {"id": b.id, "from": list(before), "dropped": [round(x, 1), round(y, 1)], "snapped": False, "source": None}
+    nx, ny, nr = x, y, float(b.radius)
+    if snap:
+        fit = _snap_fit(sess, x, y, R, [o for o in sess.balls if o is not b])
+        if fit:
+            nx, ny, nr, src = fit
+            report.update(snapped=True, source=src, offset=round(math.hypot(nx - x, ny - y), 1))
+    b.center = np.array([nx, ny], dtype=np.float32)
+    b.radius = nr
+    b.mean_bgr = _patch_mean(sess.rect, int(nx), int(ny), int(nr))
+    report["to"] = [round(nx, 1), round(ny, 1)]
+    report["r"] = round(nr, 1)
+    sess.round += 1
+    sess.history.append({"round": sess.round, "action": f"moved {b.id}" + (" (snapped)" if report["snapped"] else ""),
+                         "from": report["from"], "to": report["to"]})
+    return report
+
+
+def snap_all(sess: Session) -> dict:
+    """Snap every ball to its own outline (from where it is now). Balls with no clear outline stay put."""
+    R = float(np.median([o.radius for o in sess.balls])) if sess.balls else 10.0
+    moved, kept = [], []
+    fits = {}
+    for b in sess.balls:   # fit everything against the old positions first, so the order doesn't matter
+        fits[b.id] = _snap_fit(sess, float(b.center[0]), float(b.center[1]), R, [o for o in sess.balls if o is not b])
+    for b in sess.balls:
+        fit = fits[b.id]
+        if not fit:
+            kept.append(b.id)
+            continue
+        b.center = np.array(fit[:2], dtype=np.float32)
+        b.radius = float(fit[2])
+        b.mean_bgr = _patch_mean(sess.rect, int(fit[0]), int(fit[1]), int(fit[2]))
+        moved.append(b.id)
+    sess.round += 1
+    sess.history.append({"round": sess.round, "action": "snapped all balls", "snapped": moved, "kept": kept})
+    return {"snapped": moved, "kept": kept, "r": round(float(np.median([o.radius for o in sess.balls])), 1) if sess.balls else 0}
+
+
 # ---------------------------------------------------------------- overlay
 
 _COL = {  # BGRA
@@ -877,7 +1012,11 @@ def _defense(sess: Session, group: str) -> list[dict]:
             cand = {"kind": "defense", "raw": float(score), "target": t.id, "target_label": t.label,
                     "ball": (float(t.center[0]), float(t.center[1])), "ghost": (float(ghost[0]), float(ghost[1])),
                     "cue_end": (float(cue_end[0]), float(cue_end[1])), "object_end": (float(obj_end[0]), float(obj_end[1])),
-                    "blocked": f"{int(round(blocked_frac * 100))}% of opponent lines blocked", "cut_deg": abs(deg)}
+                    "blocked": f"{int(round(blocked_frac * 100))}% of opponent lines blocked", "cut_deg": abs(deg),
+                    "cand": {"deg": deg, "base": [float(base[0]), float(base[1])], "n": [float(n[0]), float(n[1])],
+                             "tang": [float(tang[0]), float(tang[1])], "sin_t": sin_t, "travel": float(travel),
+                             "blocked_frac": float(blocked_frac), "dist_n": float(dist_n), "rail": float(rail),
+                             "rail_bonus": rail_bonus, "n_opp": len(others), "w": int(w), "h": int(h)}}
             if best is None or cand["raw"] > best["raw"]:
                 best = cand
         if best:
@@ -1022,7 +1161,7 @@ def _bounds(sess, R):
     return (P[:, 0].min() + R, P[:, 1].min() + R, P[:, 0].max() - R, P[:, 1].max() - R)
 
 
-def simulate(sess: Session, cue_dir, v0: float, spin: float = 0.0, max_steps: int = 6000) -> dict:
+def simulate(sess: Session, cue_dir, v0: float, spin: float = 0.0, max_steps: int = 6000, log: Optional[list] = None) -> dict:
     """Replay one stroke. Positions in rectified px. spin: >0 follow, 0 stun, <0 draw (cue ball only).
     Plain-float maths on purpose: numpy calls per step made this the slow part of Approve."""
     hyp = math.hypot
@@ -1049,7 +1188,10 @@ def simulate(sess: Session, cue_dir, v0: float, spin: float = 0.0, max_steps: in
     sub = max(1, int(math.ceil(v0 / 5.0)))
     dt = 1.0 / sub
     R2 = 2 * R
-    for _ in range(max_steps * sub):
+    LOGMAX = 120
+    rn = lambda a: round(float(a), 2)
+    for step in range(max_steps * sub):
+        t_now = (step + 1) * dt
         mov = [i for i in range(n) if alive[i] and (vx[i] * vx[i] + vy[i] * vy[i]) > 1e-6]
         if not mov:
             break
@@ -1060,17 +1202,24 @@ def simulate(sess: Session, cue_dir, v0: float, spin: float = 0.0, max_steps: in
             vy[i] *= k
             px[i] += vx[i] * dt
             py[i] += vy[i] * dt
+            if k == 0.0 and log is not None and len(log) < LOGMAX:
+                log.append({"t": rn(t_now), "type": "stop", "ball": balls[i].id, "at": [rn(px[i]), rn(py[i])]})
         for i in mov:
             for k, (qx, qy) in enumerate(P):  # pocket capture
                 if hyp(px[i] - qx, py[i] - qy) < cap:
                     alive[i] = False
                     pocket_of[i] = k
+                    if log is not None and len(log) < LOGMAX:
+                        log.append({"t": rn(t_now), "type": "pocket", "ball": balls[i].id, "pocket": k,
+                                    "at": [rn(px[i]), rn(py[i])], "dist": rn(hyp(px[i] - qx, py[i] - qy)), "cap": rn(cap),
+                                    "speed": rn(hyp(vx[i], vy[i]))})
                     px[i], py[i], vx[i], vy[i] = qx, qy, 0.0, 0.0
                     paths[i].append((qx, qy))
                     break
             if not alive[i]:
                 continue
             hit = False
+            vb, pb = (vx[i], vy[i]), (px[i], py[i])
             if px[i] < x0:
                 px[i] = 2 * x0 - px[i]; vx[i] = abs(vx[i]) * E_RAIL; hit = True
             elif px[i] > x1:
@@ -1079,6 +1228,10 @@ def simulate(sess: Session, cue_dir, v0: float, spin: float = 0.0, max_steps: in
                 py[i] = 2 * y0 - py[i]; vy[i] = abs(vy[i]) * E_RAIL; hit = True
             elif py[i] > y1:
                 py[i] = 2 * y1 - py[i]; vy[i] = -abs(vy[i]) * E_RAIL; hit = True
+            if hit and log is not None and len(log) < LOGMAX:
+                side = "left" if pb[0] < x0 else "right" if pb[0] > x1 else "top" if pb[1] < y0 else "bottom"
+                log.append({"t": rn(t_now), "type": "rail", "ball": balls[i].id, "rail": side,
+                            "at": [rn(px[i]), rn(py[i])], "v_before": [rn(vb[0]), rn(vb[1])], "v_after": [rn(vx[i]), rn(vy[i])]})
             if hit:
                 rails[i] += 1
                 paths[i].append((px[i], py[i])); last[i] = (px[i], py[i])
@@ -1103,6 +1256,8 @@ def simulate(sess: Session, cue_dir, v0: float, spin: float = 0.0, max_steps: in
                     continue  # pair handled once
                 imp = (1 + E_BALL) / 2 * rel
                 vib = (vx[i], vy[i])
+                vjb = (vx[j], vy[j])
+                pib, pjb = (px[i], py[i]), (px[j], py[j])
                 vx[i] -= imp * nx; vy[i] -= imp * ny
                 vx[j] += imp * nx; vy[j] += imp * ny
                 ov = (R2 - dist) / 2
@@ -1115,8 +1270,19 @@ def simulate(sess: Session, cue_dir, v0: float, spin: float = 0.0, max_steps: in
                     if i == ci:
                         add = spin * abs(vib[0] * nx + vib[1] * ny)
                         vx[ci] += add * nx; vy[ci] += add * ny
+                        if log is not None:
+                            log.append({"t": rn(t_now), "type": "spin", "ball": balls[ci].id, "spin": spin,
+                                        "vn": rn(abs(vib[0] * nx + vib[1] * ny)), "add": rn(add), "n": [round(nx, 4), round(ny, 4)],
+                                        "v_after": [rn(vx[ci]), rn(vy[ci])]})
                 elif (balls[i].id, balls[j].id) not in touched and (balls[j].id, balls[i].id) not in touched:
                     contacts.append({"a": balls[i].id, "b": balls[j].id, "at": [px[i], py[i]]})
+                if log is not None and len(log) < LOGMAX:
+                    log.insert(len(log) - (1 if log and log[-1]["type"] == "spin" and log[-1]["t"] == rn(t_now) else 0), {
+                        "t": rn(t_now), "type": "collision", "a": balls[i].id, "b": balls[j].id,
+                        "pa": [rn(pib[0]), rn(pib[1])], "pb": [rn(pjb[0]), rn(pjb[1])], "dist": rn(dist),
+                        "n": [round(nx, 4), round(ny, 4)], "rel": rn(rel), "imp": rn(imp),
+                        "va_before": [rn(vib[0]), rn(vib[1])], "vb_before": [rn(vjb[0]), rn(vjb[1])],
+                        "va_after": [rn(vib[0] - imp * nx), rn(vib[1] - imp * ny)], "vb_after": [rn(vx[j]), rn(vy[j])]})
                 touched.add((balls[i].id, balls[j].id))
                 paths[i].append((px[i], py[i])); paths[j].append((px[j], py[j]))
                 last[i] = (px[i], py[i]); last[j] = (px[j], py[j])
@@ -1203,21 +1369,38 @@ def _pos_score(sess, end, R):
     return 0.5 * min(1.0, rail / (4 * R)) + 0.5 * min(1.0, pk / (6 * R))
 
 
+SPINS = (("follow", 0.35), ("stun", 0.0), ("draw", -0.3))
+
+
 def _sim_offense(sess, o, R, cue, group, only8):
     v0 = _best_speed_offense(sess, o, R, cue)
     best = None
-    for name, spin in (("follow", 0.35), ("stun", 0.0), ("draw", -0.3)):
+    trials = []
+    for name, spin in SPINS:
         s = simulate(sess, np.array(o["ghost"]) - np.array(cue.center), v0, spin)
-        if s["cue_scratch"] or s["first"] != o["target"]:
+        tr = {"name": name, "spin": spin}
+        trials.append(tr)
+        if s["cue_scratch"]:
+            tr["result"] = "rejected: the cue ball is pocketed (scratch)"
+            continue
+        if s["first"] != o["target"]:
+            tr["result"] = f"rejected: the cue ball hits {s['first'] or 'nothing'} first, not {o['target']}"
             continue
         pot = [m for m in s["moves"] if m["pocketed"] and m["label"] != "cue"]
         if not any(m["id"] == o["target"] for m in pot):
+            tr["result"] = f"rejected: {o['target']} is not pocketed"
             continue
         bad = [m for m in pot if not _legal_pot(m["label"], group, only8)]
         cm = next(m for m in s["moves"] if m["label"] == "cue")
-        score = _pos_score(sess, cm["end"], R) - (0.6 if bad else 0.0) + 0.1 * (len(pot) - 1 - len(bad) > 0)
+        pos = _pos_score(sess, cm["end"], R)
+        extra = 1 if (len(pot) - 1 - len(bad) > 0) else 0
+        score = pos - (0.6 if bad else 0.0) + 0.1 * extra
+        tr.update(result="kept", cue_end=[round(cm["end"][0], 1), round(cm["end"][1], 1)], pos=round(pos, 4),
+                  bad=[m["id"] for m in bad], extra=extra, score=round(score, 4))
         if best is None or score > best[0]:
             best = (score, name, s, v0)
+    if best:
+        o["trials"] = trials
     return best
 
 
@@ -1277,6 +1460,7 @@ def _sim_defense(sess, o, R, cue, group, only8):
     vo = math.sqrt(2 * A_ROLL * d2)
     v0 = min(V_MAX, math.sqrt((vo / (0.98 * cos)) ** 2 + 2 * A_ROLL * d1))
     s = simulate(sess, ghost - cue_c, v0, 0.0)
+    o["v0"] = float(v0)
     if s["cue_scratch"] or s["first"] != o["target"]:
         return None
     if any(m["pocketed"] and not _legal_pot(m["label"], group, only8) for m in s["moves"] if m["label"] != "cue"):
@@ -1315,14 +1499,17 @@ def top_shots(sess: Session, group: str = "open", n: int = 3) -> list[dict]:
         if not r:
             continue
         score, spin, s, v0 = r
+        o["path_score"], o["sim_score"], o["spin_name"] = o["raw"], float(score), spin
         o["sim"], o["spin"], o["raw"] = s, {"follow": "follow", "stun": "", "draw": "draw"}[spin], o["raw"] * (0.7 + 0.3 * score)
         o["speed"] = round(v0, 1)
+        o["v0"] = float(v0)
         off.append(o)
     for o in _defense(sess, group)[:6]:
         r = _sim_defense(sess, o, R, cue, group, only8)
         if not r:
             continue
         score, frac, s = r
+        o["cand_score"] = o["raw"]
         o["sim"], o["raw"] = s, score
         o["blocked"] = f"{int(round(frac * 100))}% of opponent lines blocked"
         de.append(o)
@@ -1330,8 +1517,10 @@ def top_shots(sess: Session, group: str = "open", n: int = 3) -> list[dict]:
     dmax = max([o["raw"] for o in de], default=1.0) or 1.0
     for o in off:
         o["rating"] = round(float(100 * o["raw"] / omax * 0.95), 1)
+        o["norm"] = {"raw": float(o["raw"]), "max": float(omax)}
     for o in de:
         o["rating"] = round(100 * min(1.0, o["raw"] / max(dmax, 0.5)) * 0.8, 1)
+        o["norm"] = {"raw": float(o["raw"]), "max": float(dmax)}
     pool = sorted(off + de, key=lambda o: -o["rating"])
     chosen = pool[:n]
     if de and not any(o["kind"] == "defense" for o in chosen):

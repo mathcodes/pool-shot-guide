@@ -38,6 +38,8 @@
 |---|---|
 | **Photo to table model** | Finds the felt, flattens it to a top-down view, detects and labels the balls (cue, 8, solids, stripes). Neon-green pocket markers or a tap-to-place editor give exact results when automatic detection is not enough. |
 | **Review loop** | Every ball gets a label. Tick **Improve** (re-detect) or **Remove**, re-run, and repeat until you press **Approved**. |
+| **Move balls** | **✥ Move balls** shows a circle per ball. Drag one onto its ball (a magnifier shows under your finger) and it snaps to that ball's outline, or nudge it with arrow buttons. **◎ Snap all balls** re-centres every circle at once. |
+| **Show the math** | Every option has a **∑ Show the math** link: the inputs, ghost-ball geometry, clear-path checks, path score, cut angle and hit fraction, stroke speed, spin trials, the simulation model, an event-by-event log of every collision and cushion bounce (velocities before and after), where every ball ends up, and the rating. |
 | **Three best shots** | Offense and defense (safety) candidates are each replayed by a physics simulation, scored and ranked. At least one safety is always included when one exists. Choose Open table, Solids or Stripes at any time. |
 | **See every effect** | Dotted lines show where each ball travels, dotted circles where it stops (`IN` = pocketed). A ball-hit diagram shows the exact cut overlap. |
 | **Shoot, repeat** | **Shoot** moves the balls to the simulated end positions and ranks three new options. **Undo** steps back. |
@@ -216,6 +218,7 @@ Everything lives in two layers: the browser (`static/index.html`, plain JavaScri
   - **Look for missing:** `_rescan` searches the felt for extra round blobs.
   - Labels are re-derived (`_relabel`), new balls get new ids while existing ids stay put, and the round counter is incremented.
 - **Output:** a report (`removed, improved, unchanged, unknown, added`) plus `_state`; the browser redraws the overlay (back to step 7). Loop until satisfied.
+- **Move / snap** (`POST .../move`, `POST .../snap_all` → `engine.move_ball`, `engine.snap_all`): the ball goes where it was dropped; with snap on, `_outline_fit` takes the pixels that differ from the felt (shadows are felt-coloured, so they stay out; rail-sized regions are dropped), and the deepest point inside that region (the distance-transform peak) near the drop point is the centre, its depth the radius. The fit must be surrounded by felt and the drop must land on (or just beside) the ball, otherwise a Hough edge circle is tried, and failing that the ball stays where it was dropped. On generated tables this puts centres within about 0.5 px of the truth (Hough alone was about 12 px off, latching onto number discs).
 - **Objects modified:** `Session.balls`, `suppressed`, `round`, `next_id`, `history`; stored options are cleared.
 
 ### 9. Approve with a group
@@ -284,7 +287,10 @@ Everything lives in two layers: the browser (`static/index.html`, plain JavaScri
 | `GET` | `/api/sessions/{id}/prefill` | | tap items made from the current balls and pockets |
 | `POST` | `/api/sessions/{id}/manual` | `{items: [{x, y, kind}]}` | report + state |
 | `POST` | `/api/sessions/{id}/review` | `{improve, remove, find_missing}` | report + state |
+| `POST` | `/api/sessions/{id}/move` | `{id, x, y, snap}` (top-down px) | report (`snapped`, `source`, `offset`, `to`, `r`) + state |
+| `POST` | `/api/sessions/{id}/snap_all` | | report (`snapped`, `kept`, `r`) + state |
 | `POST` | `/api/sessions/{id}/approve` | `{group}` | state + `options` |
+| `GET` | `/api/sessions/{id}/math/{n}` | | every formula and number behind option n (sections of steps and tables) |
 | `POST` | `/api/sessions/{id}/play` | `{option}` | state + `options` + `report` + `played` |
 | `POST` | `/api/sessions/{id}/undo` | | state + `options` |
 | `GET` | `/api/rails` | | stored rail-shot library |
@@ -328,6 +334,7 @@ pool-cue-guide/
 │   ├── app.py            FastAPI routes, in-memory session store
 │   ├── engine.py         table finding, ball detection, review, overlay, simulation, ranking
 │   ├── vision.py         original vision and shot-physics script (warp, classify, compute_shots)
+│   ├── mathdoc.py        "Show the math": rebuilds every number behind an option, replays the simulation with an event log
 │   ├── randomtable.py    random practice table generator
 │   ├── assets/           table_template.png
 │   └── data/             rail_shots.json (generated)
@@ -341,7 +348,7 @@ pool-cue-guide/
 ## Testing
 
 ```bash
-python -m pytest -q                 # 15 API and engine tests
+python -m pytest -q                 # 20 API and engine tests
 python tests/stress.py 40           # 40 random tables: rank, shoot and undo in every group, no errors
 node tests/e2e.js                   # Playwright browser run (start the server on :8021 first)
 ```

@@ -11,17 +11,47 @@ const opts=()=>p.$$eval('#opts .opt',e=>e.length);
 await p.goto(BASE);
 await p.click('#rand');await p.waitForSelector('#review:not([hidden])');
 const barSeen=p.waitForFunction(()=>document.querySelector('#bar').classList.contains('on'),null,{timeout:5000}).then(()=>true,()=>false);
+// 0. Move balls: drag, nudge, snap all
+await p.click('#moveBtn');
+const nb=await p.$$eval('#handles .hd',e=>e.length);ok(nb===await p.$$eval('#all button',e=>e.length)&&nb>0,'move mode shows a circle per ball');
+ok(await p.$eval('#ov',e=>e.style.visibility==='hidden'),'overlay hidden while moving');
+const hb=await (await p.$('#handles .hd:nth-child(2)')).boundingBox();
+await p.mouse.move(hb.x+hb.width/2,hb.y+hb.height/2);await p.mouse.down();
+await p.mouse.move(hb.x+hb.width/2+6,hb.y+hb.height/2-4,{steps:6});
+ok(await p.isVisible('#loupe'),'magnifier shows while dragging');
+await p.mouse.up();await p.waitForFunction(()=>/^Moved/.test(document.querySelector('#rep').textContent),null,{timeout:10000});
+ok(/snapped it to the ball outline/.test(await p.textContent('#rep')),'drag + let go snaps back to the ball: '+await p.textContent('#rep'));
+await p.click('#handles .hd:nth-child(3)');await p.waitForSelector('#nudge:not([hidden]) .npad');
+await p.click('#nudge [aria-label=Right]');await p.click('#nudge [aria-label=Right]');
+await p.waitForFunction(()=>/to \(/.test(document.querySelector('#rep').textContent),null,{timeout:10000});ok(true,'nudge moves without snapping');
+await p.click('#snapAll');await p.waitForFunction(()=>/^Snapped/.test(document.querySelector('#rep').textContent),null,{timeout:10000});
+ok(/Snapped \d+ balls/.test(await p.textContent('#rep')),'snap all: '+await p.textContent('#rep'));
+await p.screenshot({path:'/tmp/e2e-move.png'});
+await p.click('#moveBtn');ok(await p.$eval('#handles',e=>e.hidden),'Done moving hides the circles');
+await p.click('#approve');await p.waitForSelector('#opts .opt',{timeout:30000});ok(await p.isHidden('#moveBar'),'move controls hidden on results');
+// fresh table for the rest of the run (true-size balls can legitimately leave a group with no shot)
+await p.click('#rand');await p.waitForSelector('#review:not([hidden])');ok(await p.isVisible('#moveBar'),'move controls shown for a new table');
 await p.click('#approve');await p.waitForSelector('#opts .opt',{timeout:30000});
 ok(await opts()===3,'random: Approve shows 3 options');ok(await barSeen,'progress bar shown while working');
 ok(await p.$$eval('#opts .playbtn',e=>e.every(x=>x.textContent.trim()==='Shoot')),'button is named Shoot');
 ok(await p.$$eval('#opts .cut svg',e=>e.length)===3,'cut diagrams present');
+// 1b. Show the math: dialog with every section, closes again
+await p.click('#opts .opt:nth-child(1) .mathlink');await p.waitForSelector('#mathBody details.msec',{timeout:15000});
+ok(await p.$eval('#mathDlg',d=>d.open),'math dialog opens');
+const secs=await p.$$eval('#mathBody details.msec summary',e=>e.map(x=>x.textContent));
+ok(secs.length>=10&&secs.some(t=>t.includes('event by event'))&&secs.some(t=>t.includes('Where every ball ends up')),'math has all sections: '+secs.length);
+ok(await p.$$eval('#mathBody .mstep',e=>e.length)>=25,'math has worked steps');
+await p.screenshot({path:'/tmp/e2e-math.png'});
+await p.click('#mathClose');ok(!(await p.$eval('#mathDlg',d=>d.open)),'math dialog closes');
+const lastIdx=await opts();await p.click(`#opts .opt:nth-child(${lastIdx}) .mathlink`);await p.waitForSelector('#mathBody details.msec');
+ok((await p.textContent('#mathTitle')).length>5,'math for the last option (often the safety) loads');await p.keyboard.press('Escape');
 // 2. group chooser re-ranks
 await p.click('#seg2 button:nth-child(2)');await p.waitForTimeout(1500);ok(await opts()>=1,'group switch to solids keeps options');
 // 3. Shoot x3 then Undo
 for(let k=1;k<=3;k++){await p.click('#opts .opt:nth-child(1) .playbtn');await p.waitForFunction(n=>document.querySelector('#playnote').textContent.includes('Shot '+n),k,{timeout:30000});ok(await opts()>=1,'shoot #'+k+' re-ranks');}
 await p.click('#undo');await p.waitForFunction(()=>document.querySelector('#playnote').textContent.includes('Undid'),null,{timeout:15000});ok(true,'undo works');
 // 4. Back to review then Approve again
-await p.click('#back');await p.waitForSelector('#review:not([hidden])');await p.click('#approve');await p.waitForSelector('#opts .opt');ok(await opts()>=1,'back + approve again works');
+await p.click('#back');await p.waitForSelector('#review:not([hidden])');ok(await p.isVisible('#moveBar'),'move controls back on review');await p.click('#approve');await p.waitForSelector('#opts .opt');ok(await opts()>=1,'back + approve again works');
 // 5. New random table after results
 await p.click('#rand');await p.waitForSelector('#review:not([hidden])');await p.click('#approve');await p.waitForSelector('#opts .opt');ok(await opts()===3,'new random table after results -> approve works');
 // 6. Tap edit: remove last point, add one, build, approve
