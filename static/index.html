@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Pool Cue Guide</title>
+<title>Pool Shot Guide</title>
 <style>
 :root{--bg:#0f1412;--panel:#18201c;--line:#2a3830;--text:#e8efe9;--mut:#93a39a;--acc:#34c27a;--warn:#f0b429;--bad:#ef5b5b}
 @media (prefers-color-scheme:light){:root{--bg:#f3f6f4;--panel:#fff;--line:#d6e0da;--text:#14201a;--mut:#5b6b62}}
@@ -40,6 +40,8 @@ td input[type=checkbox]{width:20px;height:20px}
 .opt{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:8px;cursor:pointer}
 .opt.on{border-color:var(--acc)}
 #drop{border:2px dashed var(--line);border-radius:12px;padding:28px;text-align:center}
+label.btn.sec{background:transparent;color:var(--text);border:1px solid var(--line);box-shadow:0 3px 0 var(--line);display:inline-block}
+label.pick{cursor:pointer;user-select:none}label.pick:active{transform:translateY(3px);box-shadow:none}
 .plist{max-height:340px;overflow:auto}
 .seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden}
 .seg button{border:0;border-radius:0;background:transparent;color:inherit;padding:9px 14px;cursor:pointer;font:inherit}
@@ -73,9 +75,42 @@ button.busy::after{content:"";display:inline-block;width:12px;height:12px;margin
 #railStage svg.tbl{width:100%;height:auto;display:block;border-radius:10px}
 .railtxt ol,.railtxt ul{margin:8px 0;padding-left:20px}.railtxt li{margin:4px 0}
 #toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#7f1d1d;color:#fff;padding:10px 16px;border-radius:10px;z-index:100;max-width:90vw;box-shadow:0 6px 20px rgba(0,0,0,.4)}
+
+/* move balls */
+.movebar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:0 0 8px}
+.movebar label{display:inline-flex;gap:6px;align-items:center;cursor:pointer}
+.movebar input[type=checkbox]{width:20px;height:20px}
+#moveBtn[aria-pressed=true]{background:#ff3df0;color:#1a0016;border-color:#ff3df0}
+#handles{position:absolute;inset:0;touch-action:none}
+.hd{position:absolute;transform:translate(-50%,-50%);aspect-ratio:1/1;border-radius:50%;border:2px dashed #ff3df0;box-shadow:0 0 0 1px rgba(0,0,0,.65);cursor:grab;touch-action:none;min-width:18px}
+.hd.sel{border:2px solid #fff;box-shadow:0 0 0 2px #ff3df0,0 0 0 4px rgba(0,0,0,.5)}
+.hd.drag{cursor:grabbing}
+.hd::after{content:"";position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px;background:#ff3df0;border-radius:50%}
+.hd span{position:absolute;left:50%;bottom:100%;margin-bottom:2px;transform:translateX(-50%);font:700 11px/1.2 system-ui;background:rgba(0,0,0,.78);color:#fff;padding:1px 4px;border-radius:4px;white-space:nowrap;pointer-events:none}
+#loupe{position:absolute;width:140px;height:140px;border-radius:50%;border:3px solid #fff;box-shadow:0 6px 18px rgba(0,0,0,.6);pointer-events:none;background-repeat:no-repeat;z-index:5;overflow:hidden}
+#loupe i{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:50%;border:2px solid #ff3df0}
+#loupe b{position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px;background:#ff3df0;border-radius:50%}
+#nudge{margin-top:8px}
+.npad{display:grid;grid-template-columns:repeat(3,46px);grid-template-rows:repeat(3,40px);gap:4px}
+.npad button{padding:0;font-size:18px}
+/* math dialog */
+.mathlink{display:inline-block;margin:8px 0 0 12px;color:var(--acc);font-weight:600;text-decoration:underline;cursor:pointer}
+dialog#mathDlg{width:min(980px,96vw);max-height:92vh;padding:0;border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--text)}
+dialog#mathDlg::backdrop{background:rgba(0,0,0,.6)}
+.mhead{position:sticky;top:0;z-index:2;display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:12px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+#mathBody{padding:6px 16px 18px}
+.msec{border-bottom:1px solid var(--line);padding:8px 0}
+.msec summary{font-weight:700;font-size:16px;cursor:pointer;padding:4px 0}
+.mstep{margin:10px 0;padding:8px 10px;border-left:3px solid var(--acc);background:color-mix(in srgb,var(--bg) 70%,transparent);border-radius:0 8px 8px 0}
+.ml{font-weight:600;font-size:14px}
+.mf{display:block;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;margin-top:4px;white-space:pre-wrap;word-break:break-word}
+.mw{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--mut);white-space:pre-wrap;word-break:break-word}
+.mr{font:600 13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--acc);word-break:break-word}
+.mtbl{overflow-x:auto;margin-top:10px}.mtbl table{font-size:13px;margin-top:4px}.mtbl td{font-variant-numeric:tabular-nums;vertical-align:top}
 </style>
 </head>
 <body>
+<dialog id="mathDlg" aria-labelledby="mathTitle"><div class="mhead"><div><b id="mathTitle">The math</b><div class="mut" id="mathSub"></div></div><button class="sec" id="mathClose" type="button">✕ Close</button></div><div id="mathBody"></div></dialog>
 <div id="toast" role="alert" hidden></div>
 <div id="bar" role="progressbar" aria-label="Working"></div>
 <header><h1>🎱 Pool Shot Guide</h1><span class="mut">Upload a photo of the table, check the balls, approve, get 3 shot options.</span><span style="margin-left:auto" class="row"><button id="rand" class="sec" type="button">🎲 Random</button><button id="rails" class="sec" type="button">📐 Rails</button></span></header>
@@ -86,7 +121,13 @@ button.busy::after{content:"";display:inline-block;width:12px;height:12px;margin
     <p><b>Photo of your table</b></p>
     <p class="mut">From above if you can, whole felt in view, even light. JPG or PNG, up to 12 MB.</p>
     <p class="mut"><b>Best results:</b> cover the six pockets with bright green (neon) discs, <i>or</i> tap the pockets and balls yourself after uploading.</p>
-    <input id="file" type="file" accept="image/*" capture="environment">
+    <div class="row" style="justify-content:center;margin:10px 0">
+      <label class="btn sec pick" for="fileLib">🖼 Choose from library</label>
+      <label class="btn sec pick" for="fileCam">📷 Take a photo</label>
+    </div>
+    <input id="fileLib" type="file" accept="image/*" hidden>
+    <input id="fileCam" type="file" accept="image/*" capture="environment" hidden>
+    <p id="picked" class="mut" role="status"></p>
     <p><button id="go" disabled>Analyze photo</button></p>
     <p class="mut">No photo handy? Press <b>🎲 Random</b> (top right) for a practice table with random balls you can edit, or <b>📐 Rails</b> for rail-shot examples.</p>
     <p id="uerr" class="err" role="alert"></p>
@@ -101,7 +142,14 @@ button.busy::after{content:"";display:inline-block;width:12px;height:12px;margin
     </div>
 
     <div id="autoStage">
-      <div class="stage" id="stage"><img id="base" alt="Top-down view of the table"><img id="ov" class="ov" alt="Detected balls and shot lines"></div>
+      <div class="movebar" id="moveBar">
+        <button class="sec" id="moveBtn" type="button" aria-pressed="false">✥ Move balls</button>
+        <label><input type="checkbox" id="snap" checked> Snap to the ball's outline</label>
+        <button class="sec" id="snapAll" type="button" title="Re-centre every circle on its ball">◎ Snap all balls</button>
+        <span class="mut" id="movehint" hidden>Drag a circle onto its ball. When you let go it snaps to that ball's outline (centre and size). Tap a circle to nudge it with arrows.</span>
+      </div>
+      <div class="stage" id="stage"><img id="base" alt="Top-down view of the table"><img id="ov" class="ov" alt="Detected balls and shot lines"><div id="handles" hidden></div><div id="loupe" hidden><i></i><b></b></div></div>
+      <div id="nudge" hidden></div>
       <p id="modenote" class="mut" role="status"></p>
       <p class="mut" id="stagehint">Ball labels are drawn on the picture. Magenta rings mark balls on your list.</p>
     </div>
@@ -192,15 +240,20 @@ let sid=null, st=null, entries=new Map(), opt=0, opts=[];
 let pts=[], sel=-1, view='auto';
 
 /* ---------- upload ---------- */
-$('#file').onchange=()=>{$('#go').disabled=!$('#file').files.length};
+let chosen=null;
+for(const id of ['#fileLib','#fileCam'])$(id).onchange=e=>{
+  const f=e.target.files[0];if(!f)return;chosen=f;$('#go').disabled=false;
+  $('#picked').textContent=`Selected: ${f.name||'photo'} (${(f.size/1048576).toFixed(1)} MB). Press Analyze photo.`;
+  e.target.value='';   // lets you pick the same photo again later
+};
 $('#go').onclick=async()=>{
   $('#uerr').textContent='';$('#go').disabled=true;$('#go').textContent='Analyzing…';
-  const fd=new FormData();fd.append('file',$('#file').files[0]);
+  const fd=new FormData();fd.append('file',chosen);
   try{
     const r=await fetch('/api/sessions',{method:'POST',body:fd});
     const j=await r.json();
     if(!r.ok)throw new Error(j.detail||'Upload failed');
-    sid=j.id;st=j;entries=new Map();pts=[];sel=-1;played=0;
+    sid=j.id;st=j;entries=new Map();pts=[];sel=-1;played=0;setMoveBar(true);
     $('#upload').hidden=true;$('#review').hidden=false;
     show();setView(st.mode==='none'?'tap':'auto');
   }catch(e){$('#uerr').textContent=e.message}
@@ -213,7 +266,7 @@ async function newRandom(){
     const r=await fetch('/api/random',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
     const j=await r.json();if(!r.ok)throw new Error(j.detail||'Could not make a table');
     sid=j.id;st=j;entries=new Map();pts=j.items||[];sel=-1;opt=0;opts=[];played=0;
-    $('#upload').hidden=true;$('#results').hidden=true;$('#review').hidden=false;$('#stagehint').hidden=false;
+    $('#upload').hidden=true;$('#results').hidden=true;$('#review').hidden=false;$('#stagehint').hidden=false;setMoveBar(true);
     $('#review').insertBefore($('#leftpanel'),$('#review').firstChild);$('#tabAuto').parentElement.hidden=false;
     show();setView('auto');
     $('#rep').textContent='Random practice table. To remove balls tick Remove and Re-run, or open Tap to place to delete and add balls, then Build.';
@@ -358,7 +411,7 @@ async function rerun(find){
   const improve=[],remove=[];entries.forEach((v,id)=>{if(v.remove)remove.push(id);else if(v.improve)improve.push(id)});
   try{
     const j=await post('review',{improve,remove,find_missing:!!find});
-    st=j;entries=new Map();$('#rep').textContent=say(j.report);$('#rep').className='mut';show();
+    st=j;entries=new Map();$('#rep').textContent=say(j.report);$('#rep').className='mut';show();drawHandles();
   }catch(e){$('#rep').textContent=e.message;$('#rep').className='err'}
 }
 $('#rerun').onclick=()=>rerun(false);
@@ -379,7 +432,7 @@ async function approve(stay){
   try{
     const j=await post('approve',{group:grp});
     st=j;opts=j.options;opt=opts.length?1:0;
-    $('#review').hidden=true;$('#results').hidden=false;$('#stagehint').hidden=true;drawOpts();refresh();
+    setMoveBar(false);$('#review').hidden=true;$('#results').hidden=false;$('#stagehint').hidden=true;drawOpts();refresh();
     if(!stay)$('#stage').scrollIntoView({behavior:'smooth'});
   }catch(e){$('#aerr').textContent=e.message;toast(e.message)}
 }
@@ -429,8 +482,9 @@ function drawOpts(){
   if(!opts.length)box.innerHTML='<p class="mut">No clear shot found. Try Back to review and fix any wrong balls.</p>';
   opts.forEach((o,i)=>{
     const d=document.createElement('div');d.className='opt'+(opt===i+1?' on':'');d.tabIndex=0;
-    d.innerHTML=`<div class="optrow"><div class="cut">${cutSvg(o.cut)}</div><div class="optbody"><b>#${o.rank} ${o.kind==='defense'?'🛡 Safety':'🎯 Pot'}</b> <span class="chip">rating ${o.rating}</span><div>${o.summary}</div>${(o.effects&&o.effects.length)?'<ul class="fx">'+o.effects.map(x=>'<li>'+x+'</li>').join('')+'</ul>':''}<button class="playbtn" type="button">Shoot</button></div></div>`;
+    d.innerHTML=`<div class="optrow"><div class="cut">${cutSvg(o.cut)}</div><div class="optbody"><b>#${o.rank} ${o.kind==='defense'?'🛡 Safety':'🎯 Pot'}</b> <span class="chip">rating ${o.rating}</span><div>${o.summary}</div>${(o.effects&&o.effects.length)?'<ul class="fx">'+o.effects.map(x=>'<li>'+x+'</li>').join('')+'</ul>':''}<button class="playbtn" type="button">Shoot</button><a class="mathlink" href="#" role="button">∑ Show the math</a></div></div>`;
     d.querySelector('.playbtn').onclick=ev=>{ev.stopPropagation();playShot(i+1)};
+    d.querySelector('.mathlink').onclick=ev=>{ev.preventDefault();ev.stopPropagation();openMath(i+1)};
     const pick=()=>{opt=i+1;drawOpts();refresh()};
     d.onclick=pick;d.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();pick()}};
     box.append(d);
@@ -438,7 +492,7 @@ function drawOpts(){
 }
 $('#undo').onclick=undoShot;
 $('#back').onclick=()=>{
-  opt=0;$('#stagehint').hidden=false;$('#results').hidden=true;$('#review').hidden=false;
+  opt=0;setMoveBar(true);$('#stagehint').hidden=false;$('#results').hidden=true;$('#review').hidden=false;
   $('#tabAuto').parentElement.hidden=false;
   $('#review').insertBefore($('#leftpanel'),$('#review').firstChild);refresh();
 };
@@ -511,13 +565,139 @@ $('#build').onclick=async()=>{
   $('#terr').textContent='';$('#build').disabled=true;
   try{
     const j=await post('manual',{items:pts.map(p=>({x:p.x,y:p.y,kind:p.kind}))});
-    st=j;entries=new Map();opt=0;show();setView('auto');
+    st=j;entries=new Map();opt=0;msel=null;show();setView('auto');drawHandles();
     $('#rep').textContent=`Built from your points: ${j.report.balls} balls, ${j.report.pockets} pockets, ${j.report.snapped} snapped to the real ball centres.`;
     $('#rep').className='mut';
   }catch(e){$('#terr').textContent=e.message}
   drawPts();
 };
 $('#photo').addEventListener('load',drawPts);
+
+/* ---------- move balls (drag a circle onto its ball, optional snap) ---------- */
+let moveOn=false, msel=null, drag=null, nudgeT=null, nstep=1;
+const ZOOM=3;
+function ballOf(id){return st.balls.find(b=>b.id===id)}
+function placeHd(d,b){d.style.left=(b.x/st.width*100)+'%';d.style.top=(b.y/st.height*100)+'%';d.style.width=(2*b.r/st.width*100)+'%'}
+function drawHandles(){
+  const H=$('#handles');H.innerHTML='';H.hidden=!moveOn;
+  $('#ov').style.visibility=moveOn?'hidden':'';$('#movehint').hidden=!moveOn;
+  $('#moveBtn').setAttribute('aria-pressed',moveOn);$('#moveBtn').textContent=moveOn?'✔ Done moving':'✥ Move balls';
+  if(!moveOn||!st){$('#nudge').hidden=true;return}
+  st.balls.forEach(b=>{
+    const d=document.createElement('div');d.className='hd'+(msel===b.id?' sel':'');d.dataset.id=b.id;
+    d.innerHTML=`<span>${b.id}</span>`;placeHd(d,b);
+    d.addEventListener('pointerdown',e=>startDrag(e,b,d));
+    H.append(d);
+  });
+  drawNudge();
+}
+function loupeAt(b){
+  const L=$('#loupe'),img=$('#base'),W=img.clientWidth,Hh=img.clientHeight,sx=W/st.width;
+  const px=b.x*sx,py=b.y*(Hh/st.height),size=140;
+  L.hidden=false;
+  L.style.backgroundImage=`url("${img.src}")`;L.style.backgroundSize=`${W*ZOOM}px ${Hh*ZOOM}px`;
+  L.style.backgroundPosition=`${-(px*ZOOM-size/2)}px ${-(py*ZOOM-size/2)}px`;
+  let ly=py-size-30; if(ly<0)ly=py+30;
+  L.style.left=Math.min(Math.max(px-size/2,0),W-size)+'px';L.style.top=ly+'px';
+  const ring=L.querySelector('i');ring.style.width=ring.style.height=(2*b.r*sx*ZOOM)+'px';
+}
+function startDrag(e,b,d){
+  e.preventDefault();e.stopPropagation();
+  d.setPointerCapture(e.pointerId);
+  const img=$('#base'),sx=img.clientWidth/st.width,sy=img.clientHeight/st.height;
+  drag={b,d,ox:e.clientX,oy:e.clientY,bx:b.x,by:b.y,sx,sy,moved:false};
+  msel=b.id;document.querySelectorAll('.hd').forEach(h=>h.classList.toggle('sel',h.dataset.id===b.id));d.classList.add('drag');
+  loupeAt(b);
+  d.onpointermove=ev=>{
+    if(!drag)return;
+    const dx=(ev.clientX-drag.ox),dy=(ev.clientY-drag.oy);
+    if(Math.abs(dx)+Math.abs(dy)>2)drag.moved=true;
+    b.x=Math.min(Math.max(drag.bx+dx/drag.sx,0),st.width-1);b.y=Math.min(Math.max(drag.by+dy/drag.sy,0),st.height-1);
+    placeHd(d,b);loupeAt(b);
+  };
+  d.onpointerup=d.onpointercancel=()=>{
+    d.onpointermove=d.onpointerup=d.onpointercancel=null;d.classList.remove('drag');$('#loupe').hidden=true;
+    const moved=drag&&drag.moved;drag=null;
+    if(moved)sendMove(b.id,b.x,b.y,$('#snap').checked);else drawNudge();
+  };
+}
+async function sendMove(id,x,y,snap){
+  try{
+    const j=await post('move',{id,x:+x.toFixed(2),y:+y.toFixed(2),snap});
+    st=j;entries=new Map();
+    const r=j.report;
+    $('#rep').textContent=r.snapped?`Moved ${r.id} and snapped it to the ${r.source} (${r.offset} px from where you let go, radius ${r.r} px).`
+      :(snap?`Moved ${r.id}. No ball outline right where you let go, so it stays exactly there. Drop it on the ball to snap.`:`Moved ${r.id} to (${r.to[0]}, ${r.to[1]}).`);
+    $('#rep').className='mut';
+    show();drawHandles();
+  }catch(e){$('#rep').textContent=e.message;$('#rep').className='err';toast(e.message)}
+}
+function nudge(dx,dy){
+  const b=ballOf(msel);if(!b)return;
+  b.x=Math.min(Math.max(b.x+dx*nstep,0),st.width-1);b.y=Math.min(Math.max(b.y+dy*nstep,0),st.height-1);
+  const d=document.querySelector(`.hd[data-id="${CSS.escape(b.id)}"]`);if(d)placeHd(d,b);
+  $('#nudgepos').textContent=`(${b.x.toFixed(1)}, ${b.y.toFixed(1)})`;
+  clearTimeout(nudgeT);nudgeT=setTimeout(()=>sendMove(b.id,b.x,b.y,false),450);
+}
+function drawNudge(){
+  const N=$('#nudge'),b=msel&&ballOf(msel);
+  if(!moveOn||!b){N.hidden=true;return}
+  N.hidden=false;
+  N.innerHTML=`<div class="row" style="align-items:flex-start;gap:14px">
+    <div class="npad" role="group" aria-label="Nudge ${b.id}">
+      <span></span><button class="sec" type="button" data-d="0,-1" aria-label="Up">↑</button><span></span>
+      <button class="sec" type="button" data-d="-1,0" aria-label="Left">←</button><button class="sec" type="button" id="nsnap" title="Snap to this ball's outline" aria-label="Snap">◎</button><button class="sec" type="button" data-d="1,0" aria-label="Right">→</button>
+      <span></span><button class="sec" type="button" data-d="0,1" aria-label="Down">↓</button><span></span></div>
+    <div><b>${b.id}</b> <span class="mut">${b.label}</span> <span class="mut" id="nudgepos">(${b.x.toFixed(1)}, ${b.y.toFixed(1)})</span>
+      <div class="mut" style="margin:4px 0">Arrows nudge without snapping (your keyboard's arrow keys work too). ◎ snaps this ball to its outline.</div>
+      <div class="seg" role="radiogroup" aria-label="Nudge step">${[1,3,8].map(k=>`<button type="button" role="radio" aria-checked="${nstep===k}" data-s="${k}">${k} px</button>`).join('')}</div>
+      <button class="sec" type="button" id="ndone" style="margin-left:8px">Deselect</button></div></div>`;
+  N.querySelectorAll('[data-d]').forEach(x=>x.onclick=()=>{const [dx,dy]=x.dataset.d.split(',').map(Number);nudge(dx,dy)});
+  N.querySelectorAll('[data-s]').forEach(x=>x.onclick=()=>{nstep=+x.dataset.s;drawNudge()});
+  $('#nsnap').onclick=()=>{clearTimeout(nudgeT);sendMove(b.id,b.x,b.y,true)};
+  $('#ndone').onclick=()=>{msel=null;drawHandles()};
+}
+document.addEventListener('keydown',e=>{
+  if(!moveOn||!msel||$('#review').hidden||/INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName))return;
+  const k={ArrowUp:[0,-1],ArrowDown:[0,1],ArrowLeft:[-1,0],ArrowRight:[1,0]}[e.key];if(!k)return;
+  e.preventDefault();nudge(...k);
+});
+$('#moveBtn').onclick=()=>{moveOn=!moveOn;if(!moveOn)msel=null;drawHandles()};
+$('#snapAll').onclick=async()=>{
+  try{
+    const j=await post('snap_all',{});st=j;entries=new Map();
+    const r=j.report;
+    $('#rep').textContent=`Snapped ${r.snapped.length} ball${r.snapped.length===1?'':'s'} to their outlines (ball radius now ${r.r} px)`+(r.kept.length?`; couldn't find a clear outline for ${r.kept.join(', ')}, so they stayed put.`:'.');
+    $('#rep').className='mut';show();drawHandles();
+  }catch(e){$('#rep').textContent=e.message;$('#rep').className='err';toast(e.message)}
+};
+function setMoveBar(on){$('#moveBar').hidden=!on;if(!on){moveOn=false;msel=null;drawHandles()}}
+
+/* ---------- show the math ---------- */
+const esc=x=>String(x??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function renderMath(d){
+  let h=`<p class="mut">${esc(d.units)}${d.replay_matches?'':' The replay below differs slightly from the stored one.'}</p>`;
+  h+=`<p class="mut" style="margin-top:-4px">Jump to: ${d.sections.map((s,i)=>`<a href="#ms${i}" style="color:inherit">${esc(s.title.replace(/^\d+\.\s*/,''))}</a>`).join(' · ')}</p>`;
+  d.sections.forEach((s,i)=>{
+    h+=`<details class="msec" id="ms${i}" open><summary>${esc(s.title)}</summary>${s.text?`<p>${esc(s.text)}</p>`:''}`;
+    (s.steps||[]).forEach(t=>{h+=`<div class="mstep"><div class="ml">${esc(t.label)}</div>${t.formula?`<code class="mf">${esc(t.formula)}</code>`:''}${t.work?`<div class="mw">${esc(t.work)}</div>`:''}${t.result?`<div class="mr">→ ${esc(t.result)}</div>`:''}</div>`});
+    (s.tables||[]).forEach(tb=>{h+=`<div class="mtbl"><div class="mut">${esc(tb.caption)}</div><table><thead><tr>${tb.cols.map(c=>`<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${tb.rows.map(r=>'<tr>'+r.map(c=>`<td>${esc(c)}</td>`).join('')+'</tr>').join('')}</tbody></table></div>`});
+    h+='</details>';
+  });
+  return h;
+}
+async function openMath(n){
+  const D=$('#mathDlg');$('#mathTitle').textContent='The math for option #'+n;$('#mathSub').textContent='';
+  $('#mathBody').innerHTML='<p class="mut">Working it out…</p>';D.showModal();
+  try{
+    const r=await fetch(`/api/sessions/${sid}/math/${n}`);const j=await r.json();
+    if(!r.ok)throw new Error(j.detail||'Could not load the maths');
+    $('#mathTitle').textContent=j.title;$('#mathSub').textContent=`${j.sections.length} sections, every number from this table`;
+    $('#mathBody').innerHTML=renderMath(j);$('#mathBody').scrollTop=0;D.scrollTop=0;
+  }catch(e){$('#mathBody').innerHTML=`<p class="err">${esc(e.message)}</p>`}
+}
+$('#mathClose').onclick=()=>$('#mathDlg').close();
+$('#mathDlg').addEventListener('click',e=>{if(e.target===$('#mathDlg'))$('#mathDlg').close()});
 </script>
 </body>
 </html>

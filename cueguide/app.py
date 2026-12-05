@@ -13,7 +13,7 @@ from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import engine, randomtable
+from . import engine, mathdoc, randomtable
 
 log = logging.getLogger('cueguide')
 
@@ -42,6 +42,13 @@ class Item(BaseModel):
 
 class Manual(BaseModel):
     items: list[Item] = Field(max_length=40)
+
+
+class Move(BaseModel):
+    id: str = Field(max_length=12)
+    x: float
+    y: float
+    snap: bool = True
 
 
 class Approve(BaseModel):
@@ -211,6 +218,40 @@ def review(sid: str, body: Review):
     OPTIONS.pop(sid, None)
     report = engine.refine(s, body.improve, body.remove, body.find_missing)
     return _state(s, {"report": report})
+
+
+@app.post("/api/sessions/{sid}/move")
+def move(sid: str, body: Move):
+    """Drag a ball's circle to where the ball really is (x, y in the top-down picture); optionally snap to a detected circle."""
+    s = _ready(_get(sid))
+    OPTIONS.pop(sid, None)
+    try:
+        report = engine.move_ball(s, body.id, body.x, body.y, body.snap)
+    except engine.AnalysisError as e:
+        raise HTTPException(404, str(e))
+    return _state(s, {"report": report})
+
+
+@app.post("/api/sessions/{sid}/snap_all")
+def snap_all(sid: str):
+    """Re-centre every ball on its own outline."""
+    s = _ready(_get(sid))
+    OPTIONS.pop(sid, None)
+    return _state(s, {"report": engine.snap_all(s)})
+
+
+@app.get("/api/sessions/{sid}/math/{n}")
+def shot_math(sid: str, n: int):
+    """Every formula and number behind suggested option n, with an event-by-event replay of the simulation."""
+    s = _ready(_get(sid))
+    opts = OPTIONS.get(sid, [])
+    if not 1 <= n <= len(opts):
+        raise HTTPException(409, "That option is gone (the table changed). Approve again.")
+    try:
+        return mathdoc.shot_math(s, opts[n - 1], GROUPS.get(sid, "open"))
+    except Exception:
+        log.exception("shot_math failed")
+        raise HTTPException(500, "Could not build the maths for this option.")
 
 
 @app.post("/api/sessions/{sid}/approve")

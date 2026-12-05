@@ -679,12 +679,13 @@ def angle_between_deg(a: np.ndarray, b: np.ndarray) -> float:
     return float(np.degrees(np.arccos(cosang)))
 
 def side_cut_direction(a_to_obj: np.ndarray, obj_to_pocket: np.ndarray) -> str:
-    # \"\"\"Return 'left' or 'right' for the cut direction from the shooter's POV in image coordinates.
-    # Uses sign of z-component of 2D cross (a × b). Positive -> left cut.\"\"\"
+    # Return 'left' or 'right': which way the object ball goes, seen from behind the cue ball.
+    # Image coordinates have y pointing DOWN, so a positive z (a x b) is a clockwise turn on screen,
+    # i.e. to the shooter's right. (This used to say left, the opposite of the ball-hit diagram.)
     ax, ay = a_to_obj[0], a_to_obj[1]
     bx, by = obj_to_pocket[0], obj_to_pocket[1]
     z = ax*by - ay*bx
-    return 'left' if z > 0 else 'right'
+    return 'right' if z > 0 else 'left'
 
 def advise_force(d1: float, d2: float, table_w: float) -> dict:
     L = d1 + d2
@@ -711,7 +712,9 @@ def advise_english(cut_deg: float, cut_dir: str) -> dict:
         tips = 0.25
     else:
         tips = 0.0
-    return {'type': f'outside-{cut_dir}', 'tips': tips}
+    # Outside english is on the side away from the cut: a cut to the right takes left english, and vice versa.
+    side = 'left' if cut_dir == 'right' else 'right'
+    return {'type': f'outside ({side} english)' if tips else 'none', 'tips': tips}
 
 def advise_draw_follow(cut_deg: float, d1: float, obj_radius: float) -> dict:
     # Heuristic: short cue->object and small cut -> gentle follow; big cut -> stun or slight draw to hold line
