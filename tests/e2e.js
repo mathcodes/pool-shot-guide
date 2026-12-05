@@ -75,6 +75,27 @@ await p.goto(BASE);
 ok(await p.$eval('#fileLib',e=>!e.hasAttribute('capture'))&&await p.$eval('#fileCam',e=>e.getAttribute('capture')==='environment'),'library picker has no camera-only capture; camera button does');
 await p.setInputFiles('#fileLib',__dirname+'/fixtures/game_table.jpg');ok(/Selected/.test(await p.textContent('#picked')),'chosen photo is shown');await p.click('#go');await p.waitForSelector('#review:not([hidden])',{timeout:30000});
 await p.click('#approve');await p.waitForSelector('#opts .opt');ok(await opts()>=1,'photo upload -> approve');
+// 10. Play vs bot: start, shoot until the game ends (or 12 of my shots), shots animate, log grows, quit
+await p.click('#rand');await p.waitForSelector('#review:not([hidden])');await p.click('#vsBot1');await p.waitForSelector('#gameDlg[open]');
+await p.click('#gDiff button:nth-child(3)');await p.click('#gStart');await p.waitForSelector('#gamePanel:not([hidden])');
+await p.waitForFunction(()=>document.querySelector('#gStatus').textContent.length>0,null,{timeout:20000});
+ok(await p.isVisible('#pYou')&&await p.isVisible('#pBot'),'scoreboard shows both players');
+let sawAnim=false,mine=0;
+for(;mine<12;mine++){
+  if(await p.isVisible('#gOver'))break;
+  await p.waitForSelector('#opts .opt .playbtn:not([disabled])',{timeout:30000});
+  if(!(await p.$$eval('#opts .opt',e=>e.length)))break;
+  const animSeen=p.waitForSelector('svg.anim',{timeout:8000}).then(()=>true,()=>false);
+  await p.click('#opts .opt:nth-child(1) .playbtn');sawAnim=(await animSeen)||sawAnim;
+  await p.waitForFunction(()=>!document.querySelector('svg.anim')&&(document.querySelector('#gOver:not([hidden])')||document.querySelector('#opts .opt .playbtn:not([disabled])')),null,{timeout:90000});
+}
+ok(sawAnim,'shots are animated');
+ok(await p.$$eval('#gLog li',e=>e.length)>=3,'game log records the shots');
+ok(mine>=1,'played '+mine+' shot(s); game over: '+await p.isVisible('#gOver')+' '+(await p.textContent('#gOverText')));
+ok(await p.$eval('#segWrap',e=>e.hidden)&&await p.$eval('#undo',e=>e.hidden),'planner-only controls hidden in a game');
+await p.screenshot({path:'/tmp/e2e-game.png'});
+if(await p.isVisible('#gOver'))await p.click('#gDone');else await p.click('#gQuit');
+await p.waitForSelector('#gamePanel[hidden]',{state:'attached',timeout:15000});ok(await p.isVisible('#segWrap'),'quit returns to the planner');
 // 9. press animation css present
 ok(await p.evaluate(()=>[...document.styleSheets[0].cssRules].some(r=>r.selectorText&&r.selectorText.includes('button:active'))),'buttons have pressed state');
 ok(errs.length===0,'no page errors '+JSON.stringify(errs));
