@@ -1181,10 +1181,13 @@ def simulate(sess: Session, cue_dir, v0: float, spin: float = 0.0, max_steps: in
     alive = [True] * n
     pocket_of = {}
     paths = [[(px[i], py[i])] for i in range(n)]
+    times = [[0.0] for _ in range(n)]       # simulation time of every path point (for animation)
+    stop_t = [0.0] * n
     last = [(px[i], py[i]) for i in range(n)]
     contacts, rails = [], [0] * n
     touched = set()
     spun = False
+    rail_after = False   # APA: after the first contact some ball must reach a cushion (or a ball must drop)
     sub = max(1, int(math.ceil(v0 / 5.0)))
     dt = 1.0 / sub
     R2 = 2 * R
@@ -1202,6 +1205,8 @@ def simulate(sess: Session, cue_dir, v0: float, spin: float = 0.0, max_steps: in
             vy[i] *= k
             px[i] += vx[i] * dt
             py[i] += vy[i] * dt
+            if k == 0.0:
+                stop_t[i] = t_now
             if k == 0.0 and log is not None and len(log) < LOGMAX:
                 log.append({"t": rn(t_now), "type": "stop", "ball": balls[i].id, "at": [rn(px[i]), rn(py[i])]})
         for i in mov:
@@ -1214,7 +1219,7 @@ def simulate(sess: Session, cue_dir, v0: float, spin: float = 0.0, max_steps: in
                                     "at": [rn(px[i]), rn(py[i])], "dist": rn(hyp(px[i] - qx, py[i] - qy)), "cap": rn(cap),
                                     "speed": rn(hyp(vx[i], vy[i]))})
                     px[i], py[i], vx[i], vy[i] = qx, qy, 0.0, 0.0
-                    paths[i].append((qx, qy))
+                    paths[i].append((qx, qy)); times[i].append(t_now)
                     break
             if not alive[i]:
                 continue
@@ -1234,7 +1239,9 @@ def simulate(sess: Session, cue_dir, v0: float, spin: float = 0.0, max_steps: in
                             "at": [rn(px[i]), rn(py[i])], "v_before": [rn(vb[0]), rn(vb[1])], "v_after": [rn(vx[i]), rn(vy[i])]})
             if hit:
                 rails[i] += 1
-                paths[i].append((px[i], py[i])); last[i] = (px[i], py[i])
+                if contacts:
+                    rail_after = True
+                paths[i].append((px[i], py[i])); times[i].append(t_now); last[i] = (px[i], py[i])
         movset = set(mov)
         for i in mov:
             if not alive[i]:
@@ -1284,25 +1291,26 @@ def simulate(sess: Session, cue_dir, v0: float, spin: float = 0.0, max_steps: in
                         "va_before": [rn(vib[0]), rn(vib[1])], "vb_before": [rn(vjb[0]), rn(vjb[1])],
                         "va_after": [rn(vib[0] - imp * nx), rn(vib[1] - imp * ny)], "vb_after": [rn(vx[j]), rn(vy[j])]})
                 touched.add((balls[i].id, balls[j].id))
-                paths[i].append((px[i], py[i])); paths[j].append((px[j], py[j]))
+                paths[i].append((px[i], py[i])); paths[j].append((px[j], py[j])); times[i].append(t_now); times[j].append(t_now)
                 last[i] = (px[i], py[i]); last[j] = (px[j], py[j])
         for i in mov:
             if alive[i] and hyp(px[i] - last[i][0], py[i] - last[i][1]) >= 6:
-                paths[i].append((px[i], py[i])); last[i] = (px[i], py[i])
+                paths[i].append((px[i], py[i])); times[i].append(t_now); last[i] = (px[i], py[i])
     moves = []
     for i in range(n):
         b = balls[i]
         if i != ci and hyp(px[i] - float(b.center[0]), py[i] - float(b.center[1])) < 0.5 * R and i not in pocket_of:
             continue  # unmoved balls aren't listed; the cue ball always is
         pth = paths[i] + ([(px[i], py[i])] if i not in pocket_of else [])
+        tms = times[i] + ([max(stop_t[i], times[i][-1])] if i not in pocket_of else [])
         moves.append({"id": b.id, "label": b.label, "path": [[float(a), float(c)] for a, c in pth],
                       "start": [float(b.center[0]), float(b.center[1])],
                       "end": [px[i], py[i]], "pocketed": i in pocket_of,
-                      "pocket": pocket_of.get(i), "rails": rails[i]})
+                      "pocket": pocket_of.get(i), "rails": rails[i], "t": [round(float(x), 2) for x in tms]})
     moves.sort(key=lambda m: m["label"] != "cue")
     cm = next((m for m in moves if m["label"] == "cue"), None)
     first = contacts and contacts[0]["a"] == balls[ci].id
-    return {"moves": moves, "contacts": contacts, "cue_scratch": bool(cm and cm["pocketed"]),
+    return {"moves": moves, "contacts": contacts, "cue_scratch": bool(cm and cm["pocketed"]), "rail_after_contact": rail_after,
             "first": contacts[0]["b"] if first else None, "ghost": contacts[0]["at"] if first else None}
 
 

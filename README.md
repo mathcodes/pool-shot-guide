@@ -42,6 +42,7 @@
 | **Show the math** | Every option has a **∑ Show the math** link: the inputs, ghost-ball geometry, clear-path checks, path score, cut angle and hit fraction, stroke speed, spin trials, the simulation model, an event-by-event log of every collision and cushion bounce (velocities before and after), where every ball ends up, and the rating. |
 | **Three best shots** | Offense and defense (safety) candidates are each replayed by a physics simulation, scored and ranked. At least one safety is always included when one exists. Choose Open table, Solids or Stripes at any time. |
 | **See every effect** | Dotted lines show where each ball travels, dotted circles where it stops (`IN` = pocketed). A ball-hit diagram shows the exact cut overlap. |
+| **Play vs bot** | **🤖 Play vs bot** starts an APA 8-ball game from the table as it is (no break). Pick Easy, Medium or Hard, who shoots first, your group (or open table) and whether your shots can miss too. Every shot is simulated, animated and judged by the APA rules: ball-in-hand fouls (scratch, wrong ball first, no cushion after contact, no ball hit), open-table group assignment, turn passing, and every way to win or lose on the 8 (called pocket, early 8, 8 with the last ball, scratch on the 8). Options that would foul are never offered. |
 | **Shoot, repeat** | **Shoot** moves the balls to the simulated end positions and ranks three new options. **Undo** steps back. |
 | **Random practice table** | A random layout on a template table that you can edit by removing and adding balls. |
 | **Rails library** | 17 stored kicks, banks and diamond systems, shown on one large diagram with an explanation. No lookups at runtime. |
@@ -293,6 +294,11 @@ Everything lives in two layers: the browser (`static/index.html`, plain JavaScri
 | `GET` | `/api/sessions/{id}/math/{n}` | | every formula and number behind option n (sections of steps and tables) |
 | `POST` | `/api/sessions/{id}/play` | `{option}` | state + `options` + `report` + `played` |
 | `POST` | `/api/sessions/{id}/undo` | | state + `options` |
+| `POST` | `/api/sessions/{id}/game/start` | `{difficulty, first, my_misses, group, seed?}` | state + `game` + your `options` + any bot `shots` |
+| `POST` | `/api/sessions/{id}/game/shoot` | `{option}` | state + `game` + `shots` (yours, then the bot's) + your next `options` |
+| `POST` | `/api/sessions/{id}/game/place` | `{x, y}` (ball in hand) | state + `game` + `options` |
+| `POST` | `/api/sessions/{id}/game/quit` | | state |
+| `GET` | `/api/sessions/{id}/clean.png` | | the table with the balls erased (animation background) |
 | `GET` | `/api/rails` | | stored rail-shot library |
 | `GET` | `/healthz` | | `{"ok": true}` |
 
@@ -334,6 +340,7 @@ pool-cue-guide/
 │   ├── app.py            FastAPI routes, in-memory session store
 │   ├── engine.py         table finding, ball detection, review, overlay, simulation, ranking
 │   ├── vision.py         original vision and shot-physics script (warp, classify, compute_shots)
+│   ├── game.py           play vs bot: APA 8-ball rules (judge), aim error, ball-in-hand placement, bot turns
 │   ├── mathdoc.py        "Show the math": rebuilds every number behind an option, replays the simulation with an event log
 │   ├── randomtable.py    random practice table generator
 │   ├── assets/           table_template.png
@@ -348,7 +355,7 @@ pool-cue-guide/
 ## Testing
 
 ```bash
-python -m pytest -q                 # 20 API and engine tests
+python -m pytest -q                 # 24 API, engine and rules tests
 python tests/stress.py 40           # 40 random tables: rank, shoot and undo in every group, no errors
 node tests/e2e.js                   # Playwright browser run (start the server on :8021 first)
 ```
